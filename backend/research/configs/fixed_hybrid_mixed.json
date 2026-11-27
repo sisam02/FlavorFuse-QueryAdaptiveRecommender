@@ -1,0 +1,14 @@
+{
+  "alpha": 0.7,
+  "sigma": 0.1,
+  "aggregate": "geo",
+  "ing_norm": "raw",
+  "ing_variant": "clean",
+  "tuned_on": {
+    "split": "train",
+    "suite": "mixed",
+    "n_queries": 3032,
+    "seed": 7,
+    "objective": "ndcg@10 - 1.0 * mean_violation"
+  }
+}

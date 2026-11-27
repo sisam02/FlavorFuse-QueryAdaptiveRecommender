@@ -1,0 +1,20 @@
+{
+  "cutoff": {
+    "rule": "learned",
+    "theta": 0.5,
+    "cost": 1.0,
+    "relative_tau": 1.0
+  },
+  "mmr": {
+    "mu": 0.25,
+    "fixed_w": 0.0,
+    "adaptive_w": 0.05,
+    "adaptive_C": 50
+  },
+  "tuned_on": {
+    "split": "train",
+    "suite": "mixed",
+    "n_queries": 3649,
+    "seed": 7
+  }
+}

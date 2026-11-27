@@ -1,0 +1,13 @@
+{
+  "alpha": 0.6,
+  "sigma": 0.1,
+  "aggregate": "geo",
+  "ing_norm": "raw",
+  "ing_variant": "clean",
+  "tuned_on": {
+    "split": "val",
+    "n_queries": 1000,
+    "seed": 42,
+    "objective": "ndcg@10 on hybrid queries"
+  }
+}
