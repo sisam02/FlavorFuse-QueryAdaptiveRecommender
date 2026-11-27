@@ -41,6 +41,15 @@ app.include_router(make_hybrid_router(recipes_collection, "http://localhost:8000
 def read_root():
     return {"message": "FlavorFuse backend is running!"}
 
+def image_url_for(recipe: dict) -> str:
+    """A web link saved on the recipe (added in the admin page) wins; otherwise the local image file.
+    Older recipes store a Windows file path in image_url, which a browser cannot load."""
+    stored = str(recipe.get("image_url") or "")
+    if stored.lower().startswith(("http://", "https://")):
+        return stored
+    return f"http://localhost:8000/images/{recipe['recipe_id']}.jpg"
+
+
 @app.get("/recipes")
 def get_recipes(limit: int = 12, skip: int = 0, search: str = Query(default="")):
     limit = max(1, min(limit, 100))  # never return the whole collection
@@ -58,7 +67,7 @@ def get_recipes(limit: int = 12, skip: int = 0, search: str = Query(default=""))
    
     for r in recipes:
         r["_id"] = str(r["_id"])
-        r["image_url"] = f"http://localhost:8000/images/{r['recipe_id']}.jpg"
+        r["image_url"] = image_url_for(r)
 
     return recipes
 
@@ -73,7 +82,7 @@ def get_recipes_by_ids(ids: str = Query(default="")):
     recipes = list(recipes_collection.find({"recipe_id": {"$in": id_list}}))
     for r in recipes:
         r["_id"] = str(r["_id"])
-        r["image_url"] = f"http://localhost:8000/images/{r['recipe_id']}.jpg"
+        r["image_url"] = image_url_for(r)
     return recipes
 
 
@@ -117,9 +126,6 @@ def recommend_by_nutrition(
     
     return {"results": results}
 
-
-from auth import router as auth_router
-app.include_router(auth_router, prefix="/auth", tags=["auth"])
 
 if __name__ == "__main__":
     import uvicorn

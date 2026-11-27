@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -51,11 +52,24 @@ class HybridRequest(BaseModel):
     k: int = Field(default=12, ge=1, le=50)
 
 
+def _signature(collection):
+    """Cheap fingerprint of the recipe data: how many recipes, and the newest edit time.
+    Admin adds/edits/deletes change it; None if the collection cannot say (e.g. in tests)."""
+    try:
+        count = collection.estimated_document_count()
+        newest = collection.find_one({"updatedAt": {"$exists": True}}, sort=[("updatedAt", -1)],
+                                     projection={"updatedAt": 1})
+        return (count, str(newest.get("updatedAt")) if newest else None)
+    except Exception:
+        return None
+
+
 class _Engine:
     """Corpus, ingredient index and ranker, built once."""
 
     def __init__(self, collection):
         fields = {"recipe_id": 1, "recipe_name": 1, "ingredients_list": 1, **{n: 1 for n in NUTRIENTS}}
+        self.signature = _signature(collection)
         records = list(collection.find({}, fields))
         self.corpus = Corpus.from_records(records)
         self.index_of = {rid: i for i, rid in enumerate(self.corpus.ids)}
@@ -164,6 +178,34 @@ def get_engine(collection) -> _Engine:
     return _engine
 
 
+REFRESH_EVERY = 30  # seconds between checks for recipes added, edited or deleted in the admin page
+_last_check = 0.0
+_refreshing = False
+
+
+def _refresh(collection) -> None:
+    """Rebuild the index in the background if the recipes changed; requests keep using the old one."""
+    global _engine, _refreshing
+    try:
+        current = _signature(collection)
+        if _engine is not None and current is not None and current != _engine.signature:
+            log.info("Recipes changed; rebuilding the recommender index")
+            _engine = _Engine(collection)
+    except Exception:
+        log.exception("Recipe index refresh failed; keeping the previous index")
+    finally:
+        _refreshing = False
+
+
+def _maybe_refresh(collection) -> None:
+    global _last_check, _refreshing
+    now = time.monotonic()
+    if _refreshing or now - _last_check < REFRESH_EVERY:
+        return
+    _last_check, _refreshing = now, True
+    threading.Thread(target=_refresh, args=(collection,), daemon=True).start()
+
+
 def make_router(collection, image_base: str, warm_start: bool = True) -> APIRouter:
     if warm_start:  # build the index (~25 s) in the background while the server starts
         threading.Thread(target=_warm, args=(collection,), daemon=True).start()
@@ -176,6 +218,7 @@ def make_router(collection, image_base: str, warm_start: bool = True) -> APIRout
     @router.post("/recommend/hybrid")
     def recommend_hybrid(req: HybridRequest):
         engine = get_engine(collection)
+        _maybe_refresh(collection)
         ids, meta, explanations = engine.recommend(req)
         docs = {d["recipe_id"]: d for d in collection.find({"recipe_id": {"$in": ids}})}
         results = []
@@ -184,7 +227,8 @@ def make_router(collection, image_base: str, warm_start: bool = True) -> APIRout
             if d is None:
                 continue
             d["_id"] = str(d["_id"])
-            d["image_url"] = f"{image_base}/{rid}.jpg"
+            stored = str(d.get("image_url") or "")
+            d["image_url"] = stored if stored.lower().startswith(("http://", "https://")) else f"{image_base}/{rid}.jpg"
             d["match"] = expl
             results.append(d)
         return {"results": results, "meta": meta}
