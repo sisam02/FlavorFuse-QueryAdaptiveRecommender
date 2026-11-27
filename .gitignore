@@ -4,3 +4,6 @@
 *.png
 *.jpeg
 *.gif
+
+# local secrets
+Server/.env
