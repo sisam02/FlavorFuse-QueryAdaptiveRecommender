@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recipe list rating study</title>
+<style>
+  :root { --ink:#1c1917; --mute:#78716c; --line:#e7e5e4; --accent:#ea580c; --bg:#faf8f5; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 80px; }
+  h1 { font-size: 1.6rem; margin: 0 0 8px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:20px; margin:16px 0; }
+  .request { background:#fff7ed; border:1px solid #fed7aa; border-radius:12px; padding:14px 16px; margin:12px 0 20px; }
+  .lists { display:grid; gap:16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .list { border:1px solid var(--line); border-radius:14px; padding:14px; background:#fff; }
+  .list h3 { margin:0 0 8px; font-size:1.1rem; }
+  ol { margin:0; padding-left:20px; }
+  li { margin:0 0 10px; }
+  li b { display:block; }
+  .meta { color:var(--mute); font-size:.85rem; }
+  .rate { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+  .rate label { margin-right:10px; white-space:nowrap; }
+  button { font:inherit; border:0; border-radius:999px; padding:10px 22px; cursor:pointer; background:var(--accent); color:#fff; font-weight:600; }
+  button.secondary { background:#fff; color:var(--ink); border:1px solid #d6d3d1; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .bar { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin:12px 0; }
+  .bar > div { height:100%; background:var(--accent); width:0; transition:width .2s; }
+  input[type=text] { font:inherit; padding:8px 12px; border:1px solid #d6d3d1; border-radius:10px; width:260px; max-width:100%; }
+  .hidden { display:none; }
+  .nav { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:18px; }
+  .scale { color:var(--mute); font-size:.85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Recipe list rating study</h1>
+
+  <section id="intro" class="card">
+    <p>Thank you for helping. You will see about 30 situations. Each one is a person asking for recipes:
+       the ingredients they have and, usually, a nutrition goal. Three lists of recipes (A, B, C) respond to
+       that request. <b>Rate how well each list answers the request</b>, then say which list is best.</p>
+    <p>There are no right answers; we want your honest judgement as if you were the person asking. It takes about 15 minutes.
+       Your answers are saved in this browser as you go, so you can close the page and come back.</p>
+    <p class="scale"><b>Scale:</b> 1 = does not fit the request at all, 3 = partly fits, 5 = fits very well.
+       Think about both the ingredients and the nutrition goal.</p>
+    <p><label>Your name or a nickname (used only to tell raters apart):<br>
+       <input type="text" id="rater" autocomplete="off"></label></p>
+    <button id="start" disabled>Start</button>
+  </section>
+
+  <section id="task" class="hidden"></section>
+
+  <section id="done" class="card hidden">
+    <h2>All done. Thank you!</h2>
+    <p>Press the button to download your answers, then send the file back to the person who gave you this form.</p>
+    <button id="download">Download my answers (CSV)</button>
+    <p class="meta">Nothing was sent anywhere: the answers only exist in this browser until you send the file.</p>
+  </section>
+</main>
+
+<script>
+const TASKS = /*TASKS_JSON*/[];
+const KEY = "recipe-study-v1";
+const $ = (id) => document.getElementById(id);
+let state = JSON.parse(localStorage.getItem(KEY) || "null") || { rater: "", answers: {}, pos: 0 };
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+$("rater").value = state.rater;
+$("start").disabled = !state.rater.trim();
+$("rater").addEventListener("input", (e) => { state.rater = e.target.value; $("start").disabled = !state.rater.trim(); save(); });
+$("start").addEventListener("click", () => { $("intro").classList.add("hidden"); render(); });
+if (state.pos > 0 || Object.keys(state.answers).length) { $("start").textContent = "Continue"; }
+
+function complete(t) {
+  const a = state.answers[t.id] || {};
+  return ["A", "B", "C"].every((l) => a["r" + l]) && a.best;
+}
+
+function render() {
+  if (state.pos >= TASKS.length) { $("task").classList.add("hidden"); $("done").classList.remove("hidden"); return; }
+  const t = TASKS[state.pos];
+  const a = state.answers[t.id] || {};
+  const goals = t.request.goals.length ? t.request.goals.map(esc).join("; ") : "none";
+  const lists = ["A", "B", "C"].map((l) => `
+    <div class="list">
+      <h3>List ${l}</h3>
+      <ol>${t.lists[l].map((r) => `<li><b>${esc(r.name)}</b>
+        <span class="meta">${r.calories} kcal · ${r.protein} g protein · ${r.carbs} g carbs · ${r.fat} g fat · ${r.sodium} mg sodium</span>
+        <span class="meta">Contains: ${esc(r.ingredients)}</span></li>`).join("")}</ol>
+      <div class="rate"><span class="meta">How well does list ${l} fit the request?</span><br>
+        ${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="r${l}" value="${n}" ${String(a["r" + l]) === String(n) ? "checked" : ""}> ${n}</label>`).join("")}
+      </div>
+    </div>`).join("");
+  $("task").innerHTML = `
+    <div class="card">
+      <div class="meta">Situation ${state.pos + 1} of ${TASKS.length}</div>
+      <div class="bar"><div style="width:${(state.pos / TASKS.length) * 100}%"></div></div>
+      <div class="request"><b>The person has:</b> ${esc(t.request.ingredients)}<br><b>Their nutrition goal:</b> ${goals}</div>
+      <div class="lists">${lists}</div>
+      <div class="rate"><b>Which list is best for this request?</b><br>
+        ${["A", "B", "C", "tie"].map((l) => `<label><input type="radio" name="best" value="${l}" ${a.best === l ? "checked" : ""}> ${l === "tie" ? "No clear best" : "List " + l}</label>`).join("")}
+      </div>
+      <div class="nav">
+        <button class="secondary" id="prev" ${state.pos === 0 ? "disabled" : ""}>Back</button>
+        <button id="next" disabled>${state.pos === TASKS.length - 1 ? "Finish" : "Next"}</button>
+      </div>
+    </div>`;
+  $("task").classList.remove("hidden");
+  const update = () => { $("next").disabled = !complete(t); };
+  $("task").querySelectorAll("input[type=radio]").forEach((el) => el.addEventListener("change", () => {
+    const cur = state.answers[t.id] || (state.answers[t.id] = {});
+    cur[el.name === "best" ? "best" : el.name] = el.value;
+    save(); update();
+  }));
+  $("prev").addEventListener("click", () => { state.pos--; save(); render(); window.scrollTo(0, 0); });
+  $("next").addEventListener("click", () => { state.pos++; save(); render(); window.scrollTo(0, 0); });
+  update();
+}
+
+$("download").addEventListener("click", () => {
+  const rows = [["rater", "task_id", "list", "rating", "best_list"]];
+  for (const t of TASKS) {
+    const a = state.answers[t.id] || {};
+    for (const l of ["A", "B", "C"]) rows.push([state.rater.trim(), t.id, l, a["r" + l] || "", a.best || ""]);
+  }
+  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  const link = document.createElement("a");
+  link.href = url; link.download = "ratings_" + (state.rater.trim().replace(/\W+/g, "_") || "rater") + ".csv";
+  link.click(); URL.revokeObjectURL(url);
+});
+
+if (state.pos > 0 && state.rater.trim()) { $("intro").classList.add("hidden"); render(); }
+</script>
+</body>
+</html>

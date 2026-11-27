@@ -15,7 +15,7 @@ Use the Python that has numpy, scipy, scikit-learn and pandas (`pip install -r r
 
 ```
 cd backend/research
-python -m unittest discover tests                  # 46 tests, ~25 s
+python -m unittest discover tests                  # 47 tests, ~25 s
 python tune.py --n 1000                            # tune the fixed hybrid on val, ~2.5 min
 python run_experiments.py --split val  --n 1000    # development, ~1 min
 python run_experiments.py --split val  --n 1000 --suite overconstrained
@@ -23,7 +23,7 @@ python tune.py --n 1000 --suite overconstrained    # alpha curve + headroom only
 python tune_adaptive.py                            # adaptive + learned alpha: train-tuned, Pareto on val, ~5 min
 python run_experiments.py --split val  --n 1000 --suite mixed
 python tune_neighbourhood.py                       # adaptive list size + MMR diversity, ~11 min
-python run_experiments.py --split test --n 2000    # final numbers only
+python run_experiments.py --split test --n 2000 --suite mixed   # final numbers only; run once per suite
 ```
 
 `tune.py` writes the chosen settings to `configs/fixed_hybrid.json`, which is committed;
@@ -46,6 +46,7 @@ Results are written to `results/<split>_n<N>_seed<S>/` (git-ignored). `report.md
 | `tune_adaptive.py` | Tunes fixed, feasibility-based and learned α on train (mixed suite); Pareto comparison on val |
 | `learned.py` | Contribution 2, version 2: 18 query features and the NDCG/violation outcome models |
 | `neighbourhood.py` | Contribution 3: candidate pool, size rules (fixed k, threshold, relative, learned) and MMR re-ranking |
+| `ablate.py` | Feature-group ablation of the learned α |
 | `tune_neighbourhood.py` | Tunes the size and diversity rules on train; Pareto comparison on val |
 | `../recipes/hybrid_service.py` | Serves the learned hybrid to the web app (`POST /recommend/hybrid`) |
 | `configs/` | Tuned settings (committed so results are reproducible) |
@@ -298,8 +299,35 @@ Findings:
     0.62 and the per-query oracle 0.696. The learned model's gain at matched compliance is
     +0.03 to +0.05, so richer query features capture what feasibility alone could not.
 
-Next steps for the write-up: an ablation of the feature groups (feasibility / ingredient /
-nutrition), run on the test split once, plus the human study.
+### Feature-group ablation (`ablate.py`)
+
+The learned α retrained on feature subsets, on the same train/val queries, scored by the
+same rule (NDCG gain over the best fixed α that is at least as compliant). 95% CI of the
+gain; `results/ablation/report.md` has the p-values.
+
+| features | λ = 1 gain | λ = 4 gain |
+|---|---|---|
+| all 18 | +0.034 [0.021, 0.046] | +0.048 [0.035, 0.061] |
+| without feasibility | +0.030 [0.018, 0.043] | +0.041 [0.028, 0.055] |
+| without ingredient | +0.023 [0.011, 0.034] | +0.024 [0.012, 0.036] |
+| without nutrition | +0.024 [0.014, 0.036] | +0.014 [0.002, 0.025] |
+| only feasibility (2) | +0.012 [0.006, 0.018] | +0.018 [0.007, 0.028] |
+| only ingredient (7) | +0.010 [−0.002, 0.021] | +0.024 [0.013, 0.036] |
+| only nutrition (9) | +0.023 [0.013, 0.033] | +0.026 [0.013, 0.039] |
+| none (α only) | 0 (equals the fixed α) | 0 |
+
+18. **No single feature group carries the gain; the groups are complementary.** Removing
+    any one group lowers the gain (at λ = 4, from +0.048 to between +0.041 and +0.014), and
+    no group alone reaches the full model. Removing the nutrition-side features hurts most
+    at λ = 4 (−0.034), the ingredient-side features most at λ = 1 (−0.011).
+    Feasibility, which finding 9 showed is not enough alone, adds the least once the other
+    groups are present (−0.004 at λ = 1, −0.007 at λ = 4), though its two features give the
+    strongest compliance (violation 0.006 at λ = 4). The model with no query features
+    reproduces the best fixed α exactly, which confirms the gain comes from the features
+    and not from the model class. Many of the individual CIs overlap, so this is a
+    description of which parts matter, not a ranking.
+
+Next steps for the write-up: run on the test split once, plus the human study.
 
 ## Contribution 3: adaptive neighbourhood (`neighbourhood.py`, `tune_neighbourhood.py`)
 
@@ -355,6 +383,81 @@ Caveats: relevance labels are the lexical ones described above, and the cutoff c
 learns them, so the human study should confirm that the shorter lists are the ones people
 prefer. Nutrition-only queries are excluded (the hybrid is not involved).
 
+## Final results (test split)
+
+Run once, after every setting was frozen on train and val: 2,000 queries per suite, seed 42,
+`python run_experiments.py --split test --n 2000 --suite {mixed,standard,overconstrained}`.
+Nothing was tuned on these queries, and the three suites were each run a single time.
+Outputs are in `results/*_test_n2000_seed42/` (git-ignored).
+
+**Mixed suite** (the mix the learned α was trained for: standard and over-constrained queries
+together with ingredient-only and nutrition-only ones):
+
+| system | NDCG@10 | Hit@10 | MRR@10 | compliant@10 | mean_violation |
+|---|---|---|---|---|---|
+| deployed | 0.385 | 0.514 | 0.390 | 0.208 | 0.715 |
+| filter_then_rank(clean) | 0.508 | 0.476 | 0.379 | 0.977 | 0.000 |
+| filter_fallback(clean) | 0.518 | 0.494 | 0.387 | 0.977 | 0.018 |
+| fixed_hybrid(a=0.6), tuned on standard val | 0.528 | 0.511 | 0.404 | 0.915 | 0.009 |
+| fixed_hybrid_mixed(a=0.7), tuned on mixed train | 0.569 | 0.576 | 0.444 | 0.870 | 0.023 |
+| adaptive_bins | 0.574 | 0.586 | 0.448 | 0.862 | 0.026 |
+| **adaptive_learned(λ=1)** | **0.601** | **0.619** | **0.486** | 0.857 | 0.027 |
+
+**Standard suite** (every query has an answer that meets all its constraints):
+
+| system | NDCG@10 | Hit@10 | compliant@10 | mean_violation |
+|---|---|---|---|---|
+| deployed | 0.363 | 0.473 | 0.286 | 0.783 |
+| filter_then_rank(clean) | 0.703 | 0.710 | 0.999 | 0.000 |
+| fixed_hybrid(a=0.6) | 0.704 | 0.721 | 0.964 | 0.001 |
+| adaptive_learned(λ=1) | 0.701 | 0.719 | 0.946 | 0.005 |
+
+**Over-constrained suite** (every query has a constraint stricter than its source recipe meets):
+
+| system | NDCG@10 | Hit@10 | compliant@10 | mean_violation |
+|---|---|---|---|---|
+| deployed (ignores constraints) | 0.402 | 0.560 | 0.059 | 0.716 |
+| filter_then_rank(clean) | 0.108 | 0.000 | 0.936 | 0.000 |
+| filter_fallback(clean) | 0.141 | 0.054 | 0.936 | 0.059 |
+| fixed_hybrid(a=0.6) | 0.174 | 0.098 | 0.830 | 0.036 |
+| fixed_hybrid_mixed(a=0.7) | 0.288 | 0.266 | 0.752 | 0.071 |
+| adaptive_learned(λ=1) | 0.364 | 0.378 | 0.704 | 0.068 |
+
+Findings (paired Wilcoxon tests, 2,000 queries each):
+
+19. **The learned α replicates on unseen queries.** On the mixed suite it beats the fixed α
+    tuned on the same data by +0.032 NDCG (p = 2e-5) and +0.043 Hit@10 (p = 3e-4), and
+    filter + fallback by +0.084 NDCG (p = 1e-14) and +0.125 Hit@10 (p = 1e-22). The deployed
+    system is beaten by +0.217 NDCG (p = 1e-119) with mean violation cut from 0.715 to 0.027.
+    These gains match the validation results (finding 13). Its mean violation is 0.004 higher
+    than the fixed α tuned on the same data (p < 0.001), as on val, so the matched-compliance
+    comparison of finding 13 remains the fair summary. **This supports contribution 2.**
+20. **On queries that can be fully satisfied there is no gain over hard filtering.** On the
+    standard suite the learned α and filter-then-rank are tied in practice: NDCG 0.701 against
+    0.703 (a significant but negligible −0.002, p = 3e-4), Hit@10 0.719 against 0.710 (not
+    significant), and filtering is more compliant (0.999 against 0.946). This confirms
+    finding 4 and bounds the hypothesis: the relevance advantage of the hybrid exists when
+    constraints and ingredients conflict, not when they agree. The large gain over the deployed
+    system on this suite (+0.337 NDCG) comes from the cleaned ingredient representation and
+    constraint-based nutrition scoring, which filter-then-rank shares.
+21. **On over-constrained queries the learned α is far ahead of every constraint-aware
+    baseline, with a real compliance cost.** It beats filter + fallback by +0.224 NDCG
+    (p = 1e-125) and +0.324 Hit@10, and the best fixed α by +0.077 NDCG (p = 7e-22). It
+    violates constraints more than filtering does (0.068 against 0.059 mean violation, and
+    0.704 against 0.936 compliant@10): it deliberately returns the dish the user asked for,
+    even when it breaks a limit, when that is the better answer. The deployed system scores
+    higher on NDCG and Hit here (0.402 / 0.560) only by ignoring the constraints completely
+    (mean violation 0.716); this is the labelling caveat of finding 8, and the human study is
+    the way to settle which behaviour users prefer.
+22. **A fixed α must be tuned for the query mix; the learned α does not need to know it.** The
+    α = 0.6 tuned on standard queries scores 0.528 on the mixed suite and 0.174 on the
+    over-constrained one, against 0.569 and 0.288 for the α tuned on mixed queries. The learned
+    α picks the balance per query and beats both on both suites (0.601 and 0.364).
+
+Not yet evaluated on the test split: contribution 3 (adaptive list size and MMR,
+`tune_neighbourhood.py`, validation only) and the feature ablation. Both are reported on
+validation above; run them on test only once, as a final step.
+
 ## Web integration
 
 The research ranker runs in the app behind `POST /recommend/hybrid`
@@ -377,6 +480,10 @@ how many recipes could meet everything, and a plain-language message. When nothi
 meet every limit, the message says these are the closest matches. The index (about 25 s
 to build) is built in a background thread when the server starts.
 `GET /recommend/hybrid/status` reports when it is ready, and requests take about 0.1 s.
+Recipes added, edited or deleted in the admin page are picked up automatically: every 30
+seconds the service compares a cheap fingerprint of the collection (document count and the
+newest `updatedAt`) and, if it changed, rebuilds the index in a background thread while
+requests keep using the old one.
 
 ## Known limitations (include these in the write-up)
 
@@ -393,6 +500,7 @@ to build) is built in a background thread when the server starts.
 2. ~~Over-constrained queries and their oracle headroom.~~ Done (findings 6–8).
 3. ~~Feasibility-based adaptive α.~~ Done (findings 9–12): little gain on its own.
 4. ~~Learned α from richer query features.~~ Done (findings 13–14): significant gains.
-   Still to do: an ablation of the feature groups.
+   Feature-group ablation done (finding 18).
 4. ~~Adaptive neighbourhood.~~ Done (findings 15–17): learned list size works, adaptive MMR does not.
-5. Ablations, the test-split run, and the human relevance study.
+5. ~~Ablations and the test-split run.~~ Done (findings 18-22); contribution 3 on test is still to do.
+6. The human relevance study.

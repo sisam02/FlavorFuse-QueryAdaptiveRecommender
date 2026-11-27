@@ -74,6 +74,13 @@ class FakeCollection:
     def __init__(self, docs):
         self.docs = docs
 
+    def estimated_document_count(self):
+        return len(self.docs)
+
+    def find_one(self, query=None, sort=None, projection=None):
+        stamped = [d for d in self.docs if "updatedAt" in d]
+        return dict(max(stamped, key=lambda d: d["updatedAt"])) if stamped else None
+
     def find(self, query=None, projection=None):
         if query and "recipe_id" in query:
             wanted = set(query["recipe_id"]["$in"])
@@ -99,6 +106,7 @@ class ServiceTests(unittest.TestCase):
         app.include_router(hybrid_service.make_router(FakeCollection(docs), "http://img", warm_start=False))
         cls.client = TestClient(app)
         cls.hybrid_service = hybrid_service
+        cls.docs = docs
 
     @classmethod
     def tearDownClass(cls):
@@ -116,6 +124,22 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(top["match"]["constraints"][0]["nutrient"], "sodium")
         self.assertTrue(top["image_url"].startswith("http://img/"))
         self.assertIn("message", body["meta"])
+
+    def test_index_refreshes_when_recipes_change(self):
+        import time
+        hs = self.hybrid_service
+        coll = FakeCollection(list(self.docs))
+        hs._engine = hs._Engine(coll)
+        before = len(hs._engine.corpus)
+        coll.docs.append(dict(self.docs[0], recipe_id=99999, _id="new", recipe_name="Added in admin"))
+        hs.REFRESH_EVERY, hs._last_check = 0, 0.0
+        hs._maybe_refresh(coll)
+        for _ in range(100):  # the rebuild runs in a background thread
+            if len(hs._engine.corpus) > before:
+                break
+            time.sleep(0.1)
+        self.assertEqual(len(hs._engine.corpus), before + 1)
+        hs.REFRESH_EVERY = 30
 
     def test_empty_request_is_rejected(self):
         r = self.client.post("/recommend/hybrid", json={"ingredients": "", "constraints": []})
