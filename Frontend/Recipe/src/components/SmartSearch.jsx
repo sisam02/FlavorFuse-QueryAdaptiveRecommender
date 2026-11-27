@@ -1,6 +1,6 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import axios from "axios"
-import { Search, Plus, X, Sparkles } from "lucide-react"
+import { Search, Plus, X, Loader2, Info, SlidersHorizontal, ChevronDown } from "lucide-react"
 
 const API_BASE = "http://localhost:8000"
 
@@ -25,42 +25,55 @@ const PRESETS = [
   { label: "Low carb", nutrient: "carbohydrates", kind: "max", value: 20 },
 ]
 
+const field =
+  "px-3 py-2 rounded-lg border border-stone-200 bg-white text-sm focus:border-orange-400 focus:ring-4 focus:ring-orange-100 focus:outline-none"
+
 /**
  * One search for ingredients AND nutrition limits, served by POST /recommend/hybrid.
- * Either part may be left empty. The backend balances the two per search and explains
- * each result (which limits it meets, which of your ingredients it has).
+ * Either part may be left empty. Clicking a preset runs the search straight away.
  */
 const SmartSearch = ({ onResults }) => {
   const [ingredients, setIngredients] = useState("")
   const [limits, setLimits] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const [warming, setWarming] = useState(false)
+  const [showGoals, setShowGoals] = useState(false)
+  const timer = useRef(null)
+  const inputRef = useRef(null)
 
-  const addLimit = (limit = { nutrient: "calories", kind: "max", value: "" }) =>
-    setLimits((prev) => {
-      // a preset replaces an existing limit on the same nutrient instead of duplicating it
-      const others = limit.value !== "" ? prev.filter((l) => l.nutrient !== limit.nutrient) : prev
-      return [...others, { ...limit, id: crypto.randomUUID() }]
-    })
+  // The recipe index takes ~25 s to build after the server starts: say so instead of failing.
+  useEffect(() => {
+    let cancelled = false
+    const check = async () => {
+      try {
+        const { data } = await axios.get(`${API_BASE}/recommend/hybrid/status`)
+        if (cancelled) return
+        setWarming(!data.ready)
+        if (!data.ready) timer.current = setTimeout(check, 3000)
+      } catch {
+        if (!cancelled) setWarming(false) // backend unreachable: the search itself will explain
+      }
+    }
+    check()
+    return () => {
+      cancelled = true
+      clearTimeout(timer.current)
+    }
+  }, [])
 
-  const updateLimit = (id, field, value) =>
-    setLimits((prev) => prev.map((l) => (l.id === id ? { ...l, [field]: value } : l)))
-
-  const removeLimit = (id) => setLimits((prev) => prev.filter((l) => l.id !== id))
-
-  const search = async (e) => {
-    e?.preventDefault()
-    const constraints = limits
+  const run = async (text, list) => {
+    const constraints = list
       .filter((l) => Number(l.value) > 0)
       .map(({ nutrient, kind, value }) => ({ nutrient, kind, value: Number(value) }))
-    if (!ingredients.trim() && constraints.length === 0) {
+    if (!text.trim() && constraints.length === 0) {
       setError("Enter some ingredients, a nutrition limit, or both.")
       return
     }
     setError("")
     setLoading(true)
     try {
-      const res = await axios.post(`${API_BASE}/recommend/hybrid`, { ingredients, constraints, k: 12 })
+      const res = await axios.post(`${API_BASE}/recommend/hybrid`, { ingredients: text, constraints, k: 12 })
       onResults(res.data.results, res.data.meta)
     } catch (err) {
       setError(err.response?.data?.detail || "Could not reach the recommender. Is the backend running?")
@@ -69,108 +82,189 @@ const SmartSearch = ({ onResults }) => {
     }
   }
 
+  const isActive = (p) =>
+    limits.some((l) => l.nutrient === p.nutrient && l.kind === p.kind && Number(l.value) === p.value)
+
+  const togglePreset = (p) => {
+    // a preset replaces any limit on the same nutrient, and clicking an active one removes it
+    const others = limits.filter((l) => l.nutrient !== p.nutrient)
+    const next = isActive(p) ? others : [...others, { ...p, id: crypto.randomUUID() }]
+    setLimits(next)
+    run(ingredients, next)
+  }
+
+  const addBlank = () =>
+    setLimits((prev) => [...prev, { id: crypto.randomUUID(), nutrient: "calories", kind: "max", value: "" }])
+  const updateLimit = (id, f, v) => setLimits((prev) => prev.map((l) => (l.id === id ? { ...l, [f]: v } : l)))
+  const removeLimit = (id) => setLimits((prev) => prev.filter((l) => l.id !== id))
+
   return (
-    <form onSubmit={search} className="max-w-3xl mx-auto bg-white rounded-3xl shadow-xl p-6 sm:p-8 space-y-6">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        run(ingredients, limits)
+      }}
+      className="max-w-3xl mx-auto bg-white rounded-3xl border border-stone-200 shadow-lift p-5 sm:p-7 space-y-5"
+    >
+      {warming && (
+        <p
+          className="flex items-center gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2"
+          role="status"
+        >
+          <Loader2 size={16} className="animate-spin shrink-0" />
+          Getting the recipe index ready. Your first search will work in a few seconds.
+        </p>
+      )}
+
       <div>
-        <label htmlFor="ingredients" className="block text-sm font-semibold text-gray-700 mb-2">
-          Ingredients you want to use
+        <label htmlFor="ingredients" className="block text-sm font-semibold text-stone-800 mb-2">
+          Search by ingredient or recipe name
         </label>
-        <input
-          id="ingredients"
-          type="text"
-          value={ingredients}
-          onChange={(e) => setIngredients(e.target.value)}
-          placeholder="e.g. chicken, garlic, spinach"
-          className="w-full px-5 py-3 border-2 border-gray-200 rounded-full focus:border-orange-300 focus:outline-none text-lg"
-        />
+        <div className="relative">
+          <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-stone-400" aria-hidden="true" />
+          <input
+            id="ingredients"
+            type="text"
+            value={ingredients}
+            ref={inputRef}
+            onChange={(e) => setIngredients(e.target.value)}
+            placeholder="chicken, garlic, spinach, or carrot cake"
+            className="w-full pl-11 pr-12 py-3.5 text-lg border border-stone-200 rounded-2xl focus:border-orange-400 focus:ring-4 focus:ring-orange-100 focus:outline-none"
+          />
+          {ingredients && (
+            <button
+              type="button"
+              onClick={() => {
+                setIngredients("")
+                setError("")
+                inputRef.current?.focus()
+              }}
+              aria-label="Clear search"
+              className="absolute right-3 top-1/2 -translate-y-1/2 grid place-items-center w-8 h-8 rounded-full text-stone-400 hover:text-stone-700 hover:bg-stone-100"
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+        <p className="mt-1.5 text-xs text-stone-500">Separate ingredients with commas, or type a dish name.</p>
       </div>
 
       <div>
+        <button
+          type="button"
+          onClick={() => setShowGoals((v) => !v)}
+          aria-expanded={showGoals || limits.length > 0}
+          className="inline-flex items-center gap-2 text-sm font-semibold text-stone-800 hover:text-orange-700"
+        >
+          <SlidersHorizontal size={16} aria-hidden="true" />
+          {limits.length > 0 ? `Nutrition goals (${limits.length})` : "Add nutrition goals"}
+          <span className="font-normal text-stone-500">(optional)</span>
+          <ChevronDown
+            size={16}
+            className={`transition-transform ${showGoals || limits.length > 0 ? "rotate-180" : ""}`}
+            aria-hidden="true"
+          />
+        </button>
+
+        {(showGoals || limits.length > 0) && (
+          <div className="mt-3">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-sm font-semibold text-gray-700">Nutrition limits (per serving)</span>
+          <span className="text-xs text-stone-500">Per serving. Pick a quick goal or set your own.</span>
           <button
             type="button"
-            onClick={() => addLimit()}
-            className="flex items-center gap-1 text-sm font-medium text-orange-600 hover:text-orange-700"
+            onClick={addBlank}
+            className="inline-flex items-center gap-1 text-sm font-medium text-orange-700 hover:text-orange-800"
           >
-            <Plus size={16} /> Add limit
+            <Plus size={16} /> Custom limit
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-2 mb-3">
-          {PRESETS.map((p) => (
-            <button
-              key={p.label}
-              type="button"
-              onClick={() => addLimit(p)}
-              className="px-3 py-1 text-sm rounded-full border border-teal-200 text-teal-700 hover:bg-teal-50"
-              title={`${NUTRIENTS[p.nutrient].label} ${KINDS[p.kind]} ${p.value} ${NUTRIENTS[p.nutrient].unit}`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-
-        {limits.length === 0 && (
-          <p className="text-sm text-gray-500">No limits: recipes are ranked by ingredients only.</p>
-        )}
-
-        <div className="space-y-2">
-          {limits.map((l) => (
-            <div key={l.id} className="flex flex-wrap sm:flex-nowrap items-center gap-2 bg-gray-50 rounded-xl p-2">
-              <select
-                aria-label="Nutrient"
-                value={l.nutrient}
-                onChange={(e) => updateLimit(l.id, "nutrient", e.target.value)}
-                className="px-3 py-2 rounded-lg border border-gray-300 bg-white"
-              >
-                {Object.entries(NUTRIENTS).map(([key, n]) => (
-                  <option key={key} value={key}>{n.label}</option>
-                ))}
-              </select>
-              <select
-                aria-label="Limit type"
-                value={l.kind}
-                onChange={(e) => updateLimit(l.id, "kind", e.target.value)}
-                className="px-3 py-2 rounded-lg border border-gray-300 bg-white"
-              >
-                {Object.entries(KINDS).map(([key, label]) => (
-                  <option key={key} value={key}>{label}</option>
-                ))}
-              </select>
-              <input
-                aria-label="Value"
-                type="number"
-                min="0"
-                step="any"
-                value={l.value}
-                onChange={(e) => updateLimit(l.id, "value", e.target.value)}
-                placeholder="value"
-                className="w-28 px-3 py-2 rounded-lg border border-gray-300"
-              />
-              <span className="text-sm text-gray-500 w-10">{NUTRIENTS[l.nutrient].unit}</span>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Quick goals">
+          {PRESETS.map((p) => {
+            const on = isActive(p)
+            return (
               <button
+                key={p.label}
                 type="button"
-                onClick={() => removeLimit(l.id)}
-                aria-label="Remove limit"
-                className="ml-auto p-2 text-gray-400 hover:text-red-500"
+                aria-pressed={on}
+                onClick={() => togglePreset(p)}
+                title={`${NUTRIENTS[p.nutrient].label} ${KINDS[p.kind]} ${p.value} ${NUTRIENTS[p.nutrient].unit}`}
+                className={`px-3.5 py-1.5 text-sm rounded-full border transition-colors ${
+                  on
+                    ? "bg-teal-600 border-teal-600 text-white"
+                    : "bg-white border-stone-200 text-stone-700 hover:border-teal-400 hover:text-teal-700"
+                }`}
               >
-                <X size={18} />
+                {p.label}
               </button>
-            </div>
-          ))}
+            )
+          })}
         </div>
+
+        {limits.length > 0 && (
+          <div className="space-y-2 mt-3">
+            {limits.map((l) => (
+              <div key={l.id} className="flex flex-wrap sm:flex-nowrap items-center gap-2 bg-stone-50 rounded-xl p-2">
+                <select
+                  aria-label="Nutrient"
+                  value={l.nutrient}
+                  onChange={(e) => updateLimit(l.id, "nutrient", e.target.value)}
+                  className={field}
+                >
+                  {Object.entries(NUTRIENTS).map(([key, n]) => (
+                    <option key={key} value={key}>{n.label}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Limit type"
+                  value={l.kind}
+                  onChange={(e) => updateLimit(l.id, "kind", e.target.value)}
+                  className={field}
+                >
+                  {Object.entries(KINDS).map(([key, label]) => (
+                    <option key={key} value={key}>{label}</option>
+                  ))}
+                </select>
+                <input
+                  aria-label="Value"
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={l.value}
+                  onChange={(e) => updateLimit(l.id, "value", e.target.value)}
+                  placeholder="value"
+                  className={`${field} w-28`}
+                />
+                <span className="text-sm text-stone-500 w-10">{NUTRIENTS[l.nutrient].unit}</span>
+                <button
+                  type="button"
+                  onClick={() => removeLimit(l.id)}
+                  aria-label="Remove limit"
+                  className="ml-auto p-2 text-stone-400 hover:text-red-600"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+        )}
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <p className="text-sm text-red-700 bg-red-50 rounded-xl px-4 py-2" role="alert">
+          {error}
+        </p>
+      )}
 
       <button
         type="submit"
         disabled={loading}
-        className="w-full py-3 bg-gradient-to-r from-orange-500 to-teal-500 text-white rounded-full hover:shadow-xl transition-all flex items-center justify-center gap-2 font-medium disabled:opacity-60"
+        className="w-full py-3.5 bg-orange-600 text-white rounded-2xl font-semibold hover:bg-orange-700 transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
       >
-        {loading ? <Sparkles size={20} className="animate-spin" /> : <Search size={20} />}
-        <span>{loading ? "Finding recipes…" : "Find recipes"}</span>
+        {loading ? <Loader2 size={20} className="animate-spin" /> : <Search size={20} />}
+        {loading ? "Finding recipes…" : "Find recipes"}
       </button>
     </form>
   )
@@ -180,17 +274,34 @@ const SmartSearch = ({ onResults }) => {
 export const SearchSummary = ({ meta }) => {
   if (!meta) return null
   const ingredientShare = meta.alpha != null ? Math.round(meta.alpha * 100) : null
-  const tone = meta.fully_satisfiable === false
-    ? "bg-amber-50 border-amber-200 text-amber-800"
-    : "bg-teal-50 border-teal-200 text-teal-800"
+  const warn = meta.fully_satisfiable === false
   return (
-    <div className={`max-w-3xl mx-auto mt-8 border rounded-2xl px-5 py-4 ${tone}`}>
-      <p className="font-medium">{meta.message}</p>
-      {ingredientShare != null && (
-        <p className="text-sm mt-1 opacity-80">
-          Balance chosen for this search: {ingredientShare}% ingredients · {100 - ingredientShare}% nutrition
-        </p>
-      )}
+    <div
+      className={`mb-8 flex gap-3 rounded-2xl border px-5 py-4 ${
+        warn ? "bg-amber-50 border-amber-200 text-amber-900" : "bg-teal-50 border-teal-200 text-teal-900"
+      }`}
+    >
+      <Info size={20} className="shrink-0 mt-0.5" aria-hidden="true" />
+      <div className="flex-1">
+        <p className="font-medium">{meta.message}</p>
+        {ingredientShare != null && (
+          <div className="mt-2 max-w-sm">
+            <div className="flex justify-between text-xs opacity-80 mb-1">
+              <span>Ingredients {ingredientShare}%</span>
+              <span>Nutrition {100 - ingredientShare}%</span>
+            </div>
+            <div
+              className="h-1.5 rounded-full bg-black/10 overflow-hidden"
+              title="How much weight this search gave each part"
+            >
+              <div
+                className={`h-full rounded-full ${warn ? "bg-amber-600" : "bg-teal-600"}`}
+                style={{ width: `${ingredientShare}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
