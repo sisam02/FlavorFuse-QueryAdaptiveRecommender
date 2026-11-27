@@ -5,7 +5,7 @@ const User = require("../model/User");
 
 const router = express.Router();
 
-const SECRET_KEY = "yoursecret";
+const { SECRET_KEY, ADMIN_EMAIL } = require("../config");
 const ACCESS_TOKEN_EXPIRE_MINUTES = 60;
 
 function createAccessToken(payload) {
@@ -15,7 +15,19 @@ function createAccessToken(payload) {
 // Register
 router.post("/register", async (req, res) => {
   try {
-    const { email, password, username } = req.body;
+    const { password, username } = req.body;
+    const email = String(req.body.email || "").trim().toLowerCase();
+
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
+      return res.status(400).json({ detail: "Please enter a valid email address" });
+    }
+    if (typeof password !== "string" || password.length < 6) {
+      return res.status(400).json({ detail: "Password must be at least 6 characters" });
+    }
+    // The admin account is separate; nobody may register its address as an ordinary user.
+    if (email === ADMIN_EMAIL) {
+      return res.status(400).json({ detail: "Email already registered" });
+    }
 
     const existingUser = await User.findOne({ email });
     if (existingUser) {
@@ -39,8 +51,8 @@ router.post("/register", async (req, res) => {
 // Login
 router.post("/login", async (req, res) => {
   try {
-    const { username, password } = req.body; 
-    const user = await User.findOne({ email: username });
+    const { username, password } = req.body;
+    const user = await User.findOne({ email: String(username || "").trim().toLowerCase() });
 
     if (!user) {
       return res.status(401).json({ detail: "Invalid credentials" });
