@@ -6,16 +6,15 @@ import React, { useEffect, useRef } from 'react';
 import RecipeCard from './RecipeCard';
 import RecipeModal from "./RecipeModal";
 
-const RecipeGrid = ({ recipesData = [], bookmarkedRecipes = [], toggleBookmark, onRecipeClick, selectedRecipe, onCloseModal }) => {
+const RecipeGrid = ({ recipesData = [], bookmarkedRecipes = [], toggleBookmark, onRecipeClick, selectedRecipe, onCloseModal, autoScroll = true }) => {
   const recipeRef = useRef(null);
 
+  // Scroll to new results (e.g. after a search), but not when the page first loads.
   useEffect(() => {
-    console.log("📦 Recipes passed to RecipeGrid:", recipesData);
-
-    if (recipesData.length > 0 && recipeRef.current) {
-      recipeRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (autoScroll && recipesData.length > 0 && recipeRef.current) {
+      recipeRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  }, [recipesData]);
+  }, [recipesData, autoScroll]);
 
   const validRecipes = recipesData.filter(
     (recipe) =>

@@ -8,7 +8,7 @@ import { useNavigate } from "react-router-dom"
 import Header from "./Header"
 import Hero from "./Hero"
 import SimpleSearchBar from "./SimpleSearchBar"
-import SearchBar from "./SearchBar"
+import SmartSearch, { SearchSummary } from "./SmartSearch"
 import RecipeGrid from "./RecipeGrid"
 import RecipeModal from "./RecipeModal"
 import LoginModal from "./LoginModal"
@@ -32,21 +32,9 @@ const FlavorFusee = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const navigate = useNavigate()
 
-  const [activeRecipeList, setActiveRecipeList] = useState("recipes")
-  const [currentSearchType, setCurrentSearchType] = useState("ingredients")
-
   const [recommendedRecipes, setRecommendedRecipes] = useState([])
+  const [recommendationMeta, setRecommendationMeta] = useState(null)
   const [searchQuery, setSearchQuery] = useState("")
-  const [ingredientQuery, setIngredientQuery] = useState("")
-  const [nutritionQuery, setNutritionQuery] = useState({
-    calories: "",
-    fat: "",
-    protein: "",
-    sodium: "",
-    carbohydrates: "",
-    cholesterol: "",
-    fiber: "",
-  })
 
   const [viewProfile, setViewProfile] = useState(false)
   const [currentUser, setCurrentUser] = useState(null)
@@ -67,7 +55,7 @@ const FlavorFusee = () => {
   useEffect(() => {
     const fetchRecipes = async () => {
       try {
-        const res = await axios.get("http://localhost:8000/recipes")
+        const res = await axios.get("http://localhost:8000/recipes", { params: { limit: 12 } })
         const dataWithImages = res.data.map((r) => ({
           ...r,
           image_url: `http://localhost:8000/images/${r.recipe_id}.jpg`,
@@ -219,46 +207,20 @@ const handleBookmark = async (recipe) => {
   // Simple search
   const searchRecipes = async () => {
     if (!searchQuery.trim()) {
-      setRecipes(recipesData)
+      setRecipes(recipesData.slice(0, 12))
       return
     }
     try {
-      const res = await axios.get(`http://localhost:8000/recipes?search=${searchQuery}`)
+      const res = await axios.get("http://localhost:8000/recipes", {
+        params: { search: searchQuery, limit: 12 },
+      })
       const filtered = res.data.map((r) => ({
         ...r,
         image_url: `http://localhost:8000/images/${r.recipe_id}.jpg`,
       }))
       setRecipes(filtered.slice(0, 12))
-      setActiveRecipeList("recipes")
     } catch (err) {
       console.error(err)
-    }
-  }
-
-  // Recommendation search
-  const handleRecommendationSearch = async () => {
-    try {
-      let res
-      if (currentSearchType === "ingredients" && ingredientQuery.trim()) {
-        res = await axios.get(`http://localhost:8000/recommend/text?query=${ingredientQuery}`)
-      } else if (currentSearchType === "nutrition") {
-        const params = {}
-        for (const key in nutritionQuery) {
-          params[key] = Number.parseFloat(nutritionQuery[key]) || 0
-        }
-        res = await axios.get("http://localhost:8000/recommend/nutrition", { params })
-      } else {
-        return
-      }
-
-      const recs = (res.data.results || []).map((r) => ({
-        ...r,
-        image_url: r.image_url || r.image || `http://localhost:8000/images/${r.recipe_id || r.id}.jpg`,
-      }))
-      setRecommendedRecipes(recs)
-      setActiveRecipeList("recommendedRecipes")
-    } catch (err) {
-      console.error("Recommendation error", err)
     }
   }
 
@@ -396,36 +358,42 @@ const handleBookmark = async (recipe) => {
           </h2>
 
           <RecipeGrid
-            recipesData={activeRecipeList === "recipes" ? recipes : recommendedRecipes}
+            recipesData={recipes}
             bookmarkedRecipes={bookmarkedRecipes}
             toggleBookmark={toggleBookmark}
             onRecipeClick={setSelectedRecipe}
+            autoScroll={Boolean(searchQuery)}
           />
         </div>
       </section>
 
-      {/* Recommendation */}
-      <section id="recommendation" className="py-16 px-4">
+      {/* Recommendation: ingredients + nutrition limits together (POST /recommend/hybrid) */}
+      <section id="recommendation" className="py-16 px-4 bg-gradient-to-b from-orange-50/60 to-teal-50/60">
         <div className="max-w-7xl mx-auto">
-          <h2 className="text-4xl font-bold text-center text-gray-800 mb-12">Recommendation</h2>
+          <h2 className="text-4xl font-bold text-center text-gray-800 mb-3">Recommendation</h2>
+          <p className="text-center text-gray-600 mb-10 max-w-2xl mx-auto">
+            Tell us what you have and any nutrition goals. When no recipe meets every limit, you get the
+            closest healthy matches instead of nothing.
+          </p>
 
-          <SearchBar
-            currentSearchType={currentSearchType}
-            setCurrentSearchType={setCurrentSearchType}
-            ingredientQuery={ingredientQuery}
-            setIngredientQuery={setIngredientQuery}
-            nutritionQuery={nutritionQuery}
-            setNutritionQuery={setNutritionQuery}
-            setResults={(results) => {
-              setRecommendedRecipes(
-                results.map((r) => ({
-                  ...r,
-                  image_url: `http://localhost:8000/images/${r.recipe_id}.jpg`,
-                })),
-              )
-              setActiveRecipeList("recommendedRecipes")
+          <SmartSearch
+            onResults={(results, meta) => {
+              setRecommendedRecipes(results)
+              setRecommendationMeta(meta)
             }}
           />
+
+          {recommendationMeta && (
+            <>
+              <SearchSummary meta={recommendationMeta} />
+              <RecipeGrid
+                recipesData={recommendedRecipes}
+                bookmarkedRecipes={bookmarkedRecipes}
+                toggleBookmark={toggleBookmark}
+                onRecipeClick={setSelectedRecipe}
+              />
+            </>
+          )}
         </div>
       </section>
 

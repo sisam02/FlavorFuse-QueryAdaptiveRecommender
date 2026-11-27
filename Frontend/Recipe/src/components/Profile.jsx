@@ -5,6 +5,7 @@
 import { useState, useEffect } from "react"
 import { User, Mail, Camera, Heart, X, Eye, Edit2, Save } from "lucide-react"
 import API from "../api"
+import axios from "axios"
 
 const Profile = ({
   currentUser,
@@ -53,14 +54,16 @@ const Profile = ({
 
       
 
-        const bookmarked = recipesData.filter((recipe) => {
-          const recipeId = recipe.recipe_id?.toString() || recipe._id?.toString() || recipe.id?.toString();
-          return userFavorites.map(fav => fav.toString()).includes(recipeId);
-        });
+        // Fetch only the bookmarked recipes from the recipe backend
+        let bookmarked = []
+        if (userFavorites.length > 0) {
+          const recipesRes = await axios.get("http://localhost:8000/recipes/by-ids", {
+            params: { ids: userFavorites.join(",") },
+          })
+          bookmarked = recipesRes.data
+        }
 
-        
-        console.log("recipe",recipesData.length)
-        console.log("[v1] Filtered bookmarked recipes:", bookmarked);
+        console.log("[v1] Fetched bookmarked recipes:", bookmarked);
         setBookmarkedData(bookmarked);
 
 
