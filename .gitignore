@@ -8,3 +8,5 @@
 # local secrets
 Server/.env
 Server/migrations/
+__pycache__/
+*.pyc
