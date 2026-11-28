@@ -7,3 +7,4 @@
 
 # local secrets
 Server/.env
+Server/migrations/
