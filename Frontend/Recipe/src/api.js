@@ -24,7 +24,9 @@ API.interceptors.request.use(
 API.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    // A wrong password also returns 401; let the login form show that error instead of reloading.
+    const isCredentialCheck = /\/auth\/(login|register)/.test(error.config?.url || "")
+    if (error.response?.status === 401 && !isCredentialCheck) {
       localStorage.removeItem("token")
       localStorage.removeItem("currentUser")
       window.location.reload()

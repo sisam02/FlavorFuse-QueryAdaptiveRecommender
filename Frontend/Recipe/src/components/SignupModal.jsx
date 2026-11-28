@@ -2,81 +2,81 @@
 
 import { useState } from "react"
 import Modal from "./Modal"
-import API from "../api" // your Axios instance
+import AuthForm, { AuthField } from "./AuthForm"
+import API from "../api"
 
 const SignupModal = ({ isOpen, onClose, switchToLogin }) => {
-  const [form, setForm] = useState({ name: "", email: "", password: "" })
+  const [name, setName] = useState("")
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
+  const [loading, setLoading] = useState(false)
 
   const handleSignup = async (e) => {
     e.preventDefault()
     setError("")
     setSuccess("")
-
+    if (password.length < 6) {
+      setError("Password must be at least 6 characters.")
+      return
+    }
+    setLoading(true)
     try {
-      await API.post("/auth/register", {
-        email: form.email,
-        password: form.password,
-        username: form.name, // map name -> username
-      })
-
-      setSuccess("Signup successful! You can now login.")
-      setForm({ name: "", email: "", password: "" })
-
-      // Optionally switch to login modal automatically
+      await API.post("/auth/register", { email, password, username: name })
+      setSuccess("Account created! Taking you to log in…")
+      setName("")
+      setEmail("")
+      setPassword("")
       setTimeout(() => {
+        setSuccess("")
         onClose()
         switchToLogin()
-      }, 1500)
+      }, 1200)
     } catch (err) {
-      setError(err.response?.data?.detail || "Signup failed")
+      setError(
+        err.response?.data?.detail ||
+          (err.response ? "Sign up failed" : "Cannot reach the server. Check that it is running on port 5000."),
+      )
+    } finally {
+      setLoading(false)
     }
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose}>
-      <h2 className="text-2xl font-bold text-gray-800 mb-6">Join FlavorFuse!</h2>
-      {error && <p className="text-red-500 mb-4">{error}</p>}
-      {success && <p className="text-green-500 mb-4">{success}</p>}
-      <form onSubmit={handleSignup} className="space-y-4">
-        <input
-          type="text"
-          value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.target.value })}
-          required
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-          placeholder="Full Name"
+    <Modal isOpen={isOpen} onClose={onClose} maxWidth="max-w-md">
+      <AuthForm
+        title="Create your account"
+        subtitle="Save your favourite recipes and find them again anywhere."
+        onSubmit={handleSignup}
+        loading={loading}
+        submitLabel="Create account"
+        loadingLabel="Creating account…"
+        error={error}
+        success={success}
+        footer={
+          <>
+            Already have an account?{" "}
+            <button type="button" onClick={switchToLogin} className="font-semibold text-orange-700 hover:text-orange-800">
+              Log in
+            </button>
+          </>
+        }
+      >
+        <AuthField
+          id="signup-name" label="Name" icon="name" autoComplete="name" autoFocus
+          value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name"
         />
-        <input
-          type="email"
-          value={form.email}
-          onChange={(e) => setForm({ ...form, email: e.target.value })}
-          required
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-          placeholder="Email"
+        <AuthField
+          id="signup-email" label="Email" type="email" icon="email" autoComplete="email"
+          value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
         />
-        <input
-          type="password"
-          value={form.password}
-          onChange={(e) => setForm({ ...form, password: e.target.value })}
-          required
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-          placeholder="Password"
+        <AuthField
+          id="signup-password" label="Password" type="password" icon="password" autoComplete="new-password"
+          hint="At least 6 characters." minLength={6}
+          value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Choose a password"
         />
-        <button
-          type="submit"
-          className="w-full py-3 bg-gradient-to-r from-orange-500 to-teal-500 text-white rounded-lg font-medium hover:shadow-lg transition-all"
-        >
-          Sign Up
-        </button>
-      </form>
-      <p className="text-center text-gray-600 mt-4">
-        Already have an account?{" "}
-        <button onClick={switchToLogin} className="text-orange-500 font-medium hover:text-orange-600">
-          Login
-        </button>
-      </p>
+      </AuthForm>
     </Modal>
   )
 }

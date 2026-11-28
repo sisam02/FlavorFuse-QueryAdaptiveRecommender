@@ -10,7 +10,7 @@ const app = express();
 
 //  CORS config
 app.use(cors({
-  origin: "http://localhost:5173",   
+  origin: /^http:\/\/(localhost|127\.0\.0\.1):\d+$/,   // any local dev port, e.g. Vite on 5174
   credentials: true,                 
 }));
 
@@ -22,7 +22,7 @@ app.use(
   express.static(path.join(__dirname, "../backend/images/core-data-images"))
 );
 //  MongoDB connection
-mongoose.connect("mongodb://localhost:27017/FlavorFuse", {
+mongoose.connect(process.env.MONGO_URL || "mongodb://localhost:27017/FlavorFuse", {
   useNewUrlParser: true,
   useUnifiedTopology: true
 })
@@ -35,7 +35,7 @@ app.use("/admin", adminRoutes);
 app.use("/admin/recipes",recipeRoutes)
 
 //  Start server
-const PORT = 5000;
+const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(` Server running on http://localhost:${PORT}`);
 });

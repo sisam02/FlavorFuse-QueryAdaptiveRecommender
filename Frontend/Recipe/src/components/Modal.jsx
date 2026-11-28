@@ -1,16 +1,37 @@
 "use client"
+import { useEffect } from "react"
 import { X } from "lucide-react"
 
-const Modal = ({ isOpen, onClose, children }) => {
+// maxWidth: a Tailwind max-width class. Forms use a narrow one, the saved-recipes list a wide one.
+const Modal = ({ isOpen, onClose, children, maxWidth = "max-w-4xl" }) => {
+  useEffect(() => {
+    if (!isOpen) return
+    const onKey = (e) => e.key === "Escape" && onClose()
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [isOpen, onClose])
+
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 bg-gradient-to-br from-orange-50 to-red-50 bg-opacity-80 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto relative shadow-lg">
-        <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 z-10">
-          <X size={24} />
+    <div
+      className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className={`bg-white rounded-3xl w-full ${maxWidth} max-h-[92vh] overflow-y-auto relative shadow-lift`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute top-4 right-4 grid place-items-center w-9 h-9 rounded-full text-stone-500 hover:bg-stone-100 z-10"
+        >
+          <X size={20} />
         </button>
-        {children}
+        <div className="p-6 sm:p-8">{children}</div>
       </div>
     </div>
   )

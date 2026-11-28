@@ -2,77 +2,68 @@
 
 import { useState } from "react"
 import Modal from "./Modal"
-import API from "../api" // import Axios instance
+import AuthForm, { AuthField } from "./AuthForm"
+import API from "../api"
 
-const LoginModal = ({ isOpen, onClose, switchToSignup, setCurrentUser }) => {
-  const [loginForm, setLoginForm] = useState({ email: "", password: "" })
+const LoginModal = ({ isOpen, onClose, switchToSignup, setCurrentUser, onLoggedIn }) => {
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
   const [error, setError] = useState("")
+  const [loading, setLoading] = useState(false)
 
   const handleLogin = async (e) => {
     e.preventDefault()
     setError("")
-
+    setLoading(true)
     try {
-      const response = await API.post("/auth/login", {
-        username: loginForm.email, // backend expects { username, password }
-        password: loginForm.password,
-      })
+      const { data } = await API.post("/auth/login", { username: email, password })
+      localStorage.setItem("token", data.access_token)
 
-      // Save JWT token
-      console.log("Login response:", response.data)
-      localStorage.setItem("token", response.data.access_token)
+      const me = await API.get("/auth/me", { headers: { Authorization: `Bearer ${data.access_token}` } })
+      setCurrentUser(me.data)
+      localStorage.setItem("currentUser", JSON.stringify(me.data))
+      if (onLoggedIn) onLoggedIn(me.data) // lets the page load this user's saved recipes
 
-      const userResponse = await API.get("/auth/me", {
-        headers: { Authorization: `Bearer ${response.data.access_token}` },
-      })
-
-      setCurrentUser(userResponse.data)
-      localStorage.setItem("currentUser", JSON.stringify(userResponse.data))
-
-      // Close modal
+      setPassword("")
       onClose()
     } catch (err) {
-      setError(err.response?.data?.detail || "Login failed")
+      setError(
+        err.response?.data?.detail ||
+          (err.response ? "Login failed" : "Cannot reach the server. Check that it is running on port 5000."),
+      )
+    } finally {
+      setLoading(false)
     }
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose}>
-      <h2 className="text-2xl font-bold text-gray-800 mb-6">Welcome Back!</h2>
-
-      {error && <p className="text-red-500 mb-4">{error}</p>}
-
-      <form onSubmit={handleLogin} className="space-y-4">
-        <input
-          type="email"
-          value={loginForm.email}
-          onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
-          required
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-          placeholder="Email"
+    <Modal isOpen={isOpen} onClose={onClose} maxWidth="max-w-md">
+      <AuthForm
+        title="Welcome back"
+        subtitle="Log in to save recipes and keep them across visits."
+        onSubmit={handleLogin}
+        loading={loading}
+        submitLabel="Log in"
+        loadingLabel="Logging in…"
+        error={error}
+        footer={
+          <>
+            New to FlavorFuse?{" "}
+            <button type="button" onClick={switchToSignup} className="font-semibold text-orange-700 hover:text-orange-800">
+              Create an account
+            </button>
+          </>
+        }
+      >
+        <AuthField
+          id="login-email" label="Email" type="email" icon="email" autoComplete="email" autoFocus
+          value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
         />
-        <input
-          type="password"
-          value={loginForm.password}
-          onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-          required
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-          placeholder="Password"
+        <AuthField
+          id="login-password" label="Password" type="password" icon="password" autoComplete="current-password"
+          value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password"
         />
-        <button
-          type="submit"
-          className="w-full py-3 bg-gradient-to-r from-orange-500 to-teal-500 text-white rounded-lg font-medium hover:shadow-lg transition-all"
-        >
-          Login
-        </button>
-      </form>
-
-      <p className="text-center text-gray-600 mt-4">
-        Don't have an account?{" "}
-        <button onClick={switchToSignup} className="text-orange-500 font-medium hover:text-orange-600">
-          Sign up
-        </button>
-      </p>
+      </AuthForm>
     </Modal>
   )
 }

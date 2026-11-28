@@ -202,7 +202,7 @@ class KNNRecommender:
 
     def recommend_by_text(self, query_text):
         if not query_text.strip():
-            print("❌ Please provide ingredients or food name to search.")
+            print("Please provide ingredients or food name to search.")
             return []
 
         query_vec = self.vectorizer.transform([query_text])[0]  # gets dict
@@ -260,7 +260,7 @@ class KNNRecommender:
 
 
         if not results:
-            print("❌ No matching recipes found.")
+            print("No matching recipes found.")
         return results
 
 

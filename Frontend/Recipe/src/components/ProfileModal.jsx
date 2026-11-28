@@ -14,7 +14,7 @@ const ProfileModal = ({
 }) => {
   return (
     <Modal isOpen={isOpen} onClose={onClose}>
-      <div className="max-h-[80vh] overflow-y-auto">
+      <div>
         <Profile
           currentUser={currentUser}
           bookmarkedRecipes={bookmarkedRecipes}

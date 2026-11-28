@@ -3,12 +3,12 @@
 import { useState, useEffect } from "react"
 import axios from "axios"
 import { useNavigate } from "react-router-dom"
+import API from "../api" // account server (port 5000): login, profile, bookmarks
 
 // Components
 import Header from "./Header"
 import Hero from "./Hero"
-import SimpleSearchBar from "./SimpleSearchBar"
-import SearchBar from "./SearchBar"
+import SmartSearch, { SearchSummary } from "./SmartSearch"
 import RecipeGrid from "./RecipeGrid"
 import RecipeModal from "./RecipeModal"
 import LoginModal from "./LoginModal"
@@ -17,38 +17,24 @@ import ProfileModal from "./ProfileModal"
 import AdminLogin from "./AdminLogin"
 
 
-const API = axios.create({
-  baseURL: "http://localhost:8000",
-  headers: {
-    "Content-Type": "application/json",
-  },
-})
+
+const PAGE_SIZE = 12
 
 const FlavorFusee = () => {
   const [recipesData, setRecipesData] = useState([]) // featured recipes
-  const [recipes, setRecipes] = useState([]) // simple search
+  const [recipes, setRecipes] = useState([]) // browse list
+  const [hasMore, setHasMore] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [visible, setVisible] = useState(PAGE_SIZE) // how many loaded recipes are shown
 
-  const [activeSection, setActiveSection] = useState("home")
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const navigate = useNavigate()
 
-  const [activeRecipeList, setActiveRecipeList] = useState("recipes")
-  const [currentSearchType, setCurrentSearchType] = useState("ingredients")
-
   const [recommendedRecipes, setRecommendedRecipes] = useState([])
-  const [searchQuery, setSearchQuery] = useState("")
-  const [ingredientQuery, setIngredientQuery] = useState("")
-  const [nutritionQuery, setNutritionQuery] = useState({
-    calories: "",
-    fat: "",
-    protein: "",
-    sodium: "",
-    carbohydrates: "",
-    cholesterol: "",
-    fiber: "",
-  })
+  const [recommendationMeta, setRecommendationMeta] = useState(null)
+  const [loadingRecipes, setLoadingRecipes] = useState(true)
+  const [recipesError, setRecipesError] = useState("")
 
-  const [viewProfile, setViewProfile] = useState(false)
   const [currentUser, setCurrentUser] = useState(null)
   const [bookmarkedRecipes, setBookmarkedRecipes] = useState([])
   const [selectedRecipe, setSelectedRecipe] = useState(null)
@@ -58,27 +44,26 @@ const FlavorFusee = () => {
   const [showSignupModal, setShowSignupModal] = useState(false)
   const [showProfileModal, setShowProfileModal] = useState(false)
 
-  const [loginForm, setLoginForm] = useState({ email: "", password: "" })
-  const [signupForm, setSignupForm] = useState({ name: "", email: "", password: "" })
-  const [showAdminLogin, setShowAdminLogin] = useState(false);
 
 
   //Fetch featured recipes
   useEffect(() => {
     const fetchRecipes = async () => {
       try {
-        const res = await axios.get("http://localhost:8000/recipes")
+        const res = await axios.get("http://localhost:8000/recipes", { params: { limit: PAGE_SIZE } })
         const dataWithImages = res.data.map((r) => ({
           ...r,
           image_url: `http://localhost:8000/images/${r.recipe_id}.jpg`,
         }))
         setRecipesData(dataWithImages)
 
-        console.log("fetched data length:", dataWithImages.length) // works immediately
-
-        setRecipes(dataWithImages.slice(0, 12))
+        setRecipes(dataWithImages)
+        setHasMore(dataWithImages.length === PAGE_SIZE)
       } catch (err) {
         console.error("Error fetching recipes", err)
+        setRecipesError("Could not load recipes. Is the backend running on port 8000?")
+      } finally {
+        setLoadingRecipes(false)
       }
     }
 
@@ -122,178 +107,72 @@ const FlavorFusee = () => {
     }
   }, [])
 
-  //Bookmark toggle
-  const toggleBookmark = (recipe_id) => {
+  // Bookmark toggle: saved on the server when logged in (ids are stored as strings there)
+  const toggleBookmark = async (recipe_id) => {
     if (!currentUser) {
       setShowLoginModal(true)
       return
     }
-    let updated
-    if (bookmarkedRecipes.includes(recipe_id)) {
-      updated = bookmarkedRecipes.filter((id) => id !== recipe_id)
-    } else {
-      updated = [...bookmarkedRecipes, recipe_id]
-    }
-    setBookmarkedRecipes(updated)
-    localStorage.setItem(`bookmarks_${currentUser.email}`, JSON.stringify(updated))
-  }
+    const id = String(recipe_id)
+    const previous = bookmarkedRecipes.map(String)
+    const adding = !previous.includes(id)
+    const optimistic = adding ? [...previous, id] : previous.filter((x) => x !== id)
+    setBookmarkedRecipes(optimistic)
 
- 
-
-
-const handleBookmark = async (recipe) => {
-  const token = localStorage.getItem("token");
-  if (!token) {
-    alert("Please login to bookmark recipes");
-    return;
-  }
-
-  const getRecipeId = (recipe) => {
-    return recipe?._id || recipe?.recipe_id || recipe?.id;
-  };
-
-  const recipeId = getRecipeId(recipe);
-  if (!recipeId) {
-    alert("Recipe ID not found");
-    return;
-  }
-
-  // ✅ Convert to string here, before any usage
-  const recipeIdStr = recipeId.toString();
-
-  try {
-    if (isBookmarked) {
-      // Remove bookmark
-      const response = await API.delete("/auth/bookmark", {
-        data: { recipeId: recipeIdStr },
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      setIsBookmarked(false);
-      setCurrentUser((prev) => ({
-        ...prev,
-        favorites: response.data.favorites,
-      }));
-      setBookmarkedRecipes(response.data.favorites);
-
-      if (onBookmarkUpdate) {
-        onBookmarkUpdate(recipeIdStr, false);
-      }
-
-      alert("Recipe removed from bookmarks!");
-    } else {
-      // Add bookmark
-      const response = await API.post(
-        "/auth/bookmark",
-        { recipeId: recipeIdStr },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      setIsBookmarked(true);
-      setCurrentUser((prev) => ({
-        ...prev,
-        favorites: response.data.favorites,
-      }));
-      setBookmarkedRecipes(response.data.favorites);
-
-      if (onBookmarkUpdate) {
-        onBookmarkUpdate(recipeIdStr, true);
-      }
-
-      if (currentUser?.email) {
-        localStorage.setItem(
-          `bookmarks_${currentUser.email}`,
-          JSON.stringify(response.data.favorites)
-        );
-      }
-
-      alert("Recipe bookmarked!");
-    }
-  } catch (err) {
-    console.error(err);
-    alert(err.response?.data?.detail || "Failed to update bookmark");
-  }
-};
-
-
-  // Simple search
-  const searchRecipes = async () => {
-    if (!searchQuery.trim()) {
-      setRecipes(recipesData)
-      return
-    }
-    try {
-      const res = await axios.get(`http://localhost:8000/recipes?search=${searchQuery}`)
-      const filtered = res.data.map((r) => ({
-        ...r,
-        image_url: `http://localhost:8000/images/${r.recipe_id}.jpg`,
-      }))
-      setRecipes(filtered.slice(0, 12))
-      setActiveRecipeList("recipes")
-    } catch (err) {
-      console.error(err)
-    }
-  }
-
-  // Recommendation search
-  const handleRecommendationSearch = async () => {
-    try {
-      let res
-      if (currentSearchType === "ingredients" && ingredientQuery.trim()) {
-        res = await axios.get(`http://localhost:8000/recommend/text?query=${ingredientQuery}`)
-      } else if (currentSearchType === "nutrition") {
-        const params = {}
-        for (const key in nutritionQuery) {
-          params[key] = Number.parseFloat(nutritionQuery[key]) || 0
-        }
-        res = await axios.get("http://localhost:8000/recommend/nutrition", { params })
-      } else {
+    const token = localStorage.getItem("token")
+    let saved = optimistic
+    if (token) {
+      try {
+        const headers = { Authorization: `Bearer ${token}` }
+        const res = adding
+          ? await API.post("/auth/bookmark", { recipeId: id }, { headers })
+          : await API.delete(`/auth/bookmark/${id}`, { headers })
+        saved = (res.data.favorites || optimistic).map(String)
+        setBookmarkedRecipes(saved)
+        setCurrentUser((prev) => ({ ...prev, favorites: saved }))
+      } catch (err) {
+        console.error("Failed to update bookmark on the server:", err)
+        setBookmarkedRecipes(previous) // roll back so the heart matches what is saved
+        const why = err.response
+          ? `${err.response.status} ${err.response.data?.detail || err.response.data?.message || ""}`
+          : "cannot reach the account server on port 5000 (is `node server.js` running?)"
+        alert(`Could not update your bookmark: ${why}`)
         return
       }
+    }
+    localStorage.setItem(`bookmarks_${currentUser.email}`, JSON.stringify(saved))
+  }
 
-      const recs = (res.data.results || []).map((r) => ({
+  // Browse: load the next page of recipes
+  const loadMore = async () => {
+    if (recipes.length > visible) {
+      setVisible((v) => v + PAGE_SIZE) // already loaded earlier, e.g. after Show less
+      return
+    }
+    setLoadingMore(true)
+    try {
+      const res = await axios.get("http://localhost:8000/recipes", {
+        params: { limit: PAGE_SIZE, skip: recipes.length },
+      })
+      const next = res.data.map((r) => ({
         ...r,
-        image_url: r.image_url || r.image || `http://localhost:8000/images/${r.recipe_id || r.id}.jpg`,
+        image_url: r.image_url || `http://localhost:8000/images/${r.recipe_id}.jpg`,
       }))
-      setRecommendedRecipes(recs)
-      setActiveRecipeList("recommendedRecipes")
+      setRecipes((prev) => [...prev, ...next])
+      setVisible((v) => v + PAGE_SIZE)
+      setHasMore(next.length === PAGE_SIZE)
     } catch (err) {
-      console.error("Recommendation error", err)
+      console.error(err)
+      setRecipesError("Could not load more recipes.")
+    } finally {
+      setLoadingMore(false)
     }
   }
 
-  const handleLogin = async (loginForm) => {
-    const response = await API.post("/auth/login", {
-      username: loginForm.email,
-      password: loginForm.password,
-    })
-
-    localStorage.setItem("token", response.data.access_token)
-
-    const userResponse = await API.get("/auth/me", {
-      headers: { Authorization: `Bearer ${response.data.access_token}` },
-    })
-
-    setCurrentUser(userResponse.data)
-    localStorage.setItem("currentUser", JSON.stringify(userResponse.data))
-
-    if (userResponse.data.favorites && Array.isArray(userResponse.data.favorites)) {
-      console.log("[v0] Syncing server favorites with local state:", userResponse.data.favorites)
-      setBookmarkedRecipes(userResponse.data.favorites)
-      localStorage.setItem(`bookmarks_${userResponse.data.email}`, JSON.stringify(userResponse.data.favorites))
-    } else {
-      setBookmarkedRecipes([])
-      localStorage.setItem(`bookmarks_${userResponse.data.email}`, JSON.stringify([]))
-    }
-  }
-
-  const handleSignup = () => {
-    if (!signupForm.name || !signupForm.email || !signupForm.password) return
-    const user = { name: signupForm.name, email: signupForm.email }
-    setCurrentUser(user)
-    localStorage.setItem("currentUser", JSON.stringify(user))
-    setShowSignupModal(false)
-    setSignupForm({ name: "", email: "", password: "" })
+  // Browse: fold the list back to the first page and return to the top of the section
+  const showLess = () => {
+    setVisible(PAGE_SIZE)
+    document.getElementById("recipes")?.scrollIntoView({ behavior: "smooth", block: "start" })
   }
 
   const handleLogout = () => {
@@ -341,91 +220,89 @@ const handleBookmark = async (recipe) => {
     }
   }
 
-  const handleBookmarkUpdate = (recipeId, isBookmarked) => {
-    let updated
-    if (isBookmarked) {
-      updated = [...bookmarkedRecipes, recipeId]
-    } else {
-      updated = bookmarkedRecipes.filter((id) => id !== recipeId)
-    }
-    setBookmarkedRecipes(updated)
-    if (currentUser?.email) {
-      localStorage.setItem(`bookmarks_${currentUser.email}`, JSON.stringify(updated))
-    }
-  }
-
   return (
-    <div className="min-h-screen bg-gradient-to-br from-orange-50 via-white to-teal-50">
-      {console.log("[v0] showProfileModal state:", showProfileModal)}
-
-      <div className="fixed top-4 right-4 z-50">
-        <button
-          onClick={() => navigate("/admin")}
-          className="bg-gray-800 hover:bg-gray-700 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-200 shadow-lg"
-          title="Admin Access"
-        >
-          Admin
-        </button>
-      </div>
-
+    <div className="min-h-screen bg-canvas text-stone-900">
       <Header
         currentUser={currentUser}
         handleLogout={handleLogout}
         setShowLoginModal={setShowLoginModal}
         setShowSignupModal={setShowSignupModal}
-        setActiveSection={setActiveSection}
-        activeSection={activeSection}
-        navigate={navigate}
-        showProfileModal={showProfileModal}
         setShowProfileModal={setShowProfileModal}
         isMenuOpen={isMenuOpen}
         setIsMenuOpen={setIsMenuOpen}
       />
 
-      {/* Home */}
-      <section id="home">
-        <Hero />
-        <SimpleSearchBar searchQuery={searchQuery} setSearchQuery={setSearchQuery} onSearch={searchRecipes} />
-      </section>
+      {/* Find: ingredients + nutrition limits together (POST /recommend/hybrid) */}
+      <Hero>
+        <SmartSearch
+          onResults={(results, meta) => {
+            setRecommendedRecipes(results)
+            setRecommendationMeta(meta)
+          }}
+        />
+      </Hero>
 
-      {/* Recipes */}
-      <section id="recipes" className="py-30 px-4">
-        <div className="max-w-7xl mx-auto">
-          <h2 className="text-4xl font-bold text-center text-gray-800 mb-12">
-            {searchQuery ? "Search Results" : "Featured Recipes"}
-          </h2>
-
+      {recommendationMeta && (
+        <section id="results" className="max-w-6xl mx-auto px-4 sm:px-6 pb-16">
+          <h2 className="text-2xl font-bold text-stone-900 mb-4">Your recipes</h2>
+          <SearchSummary meta={recommendationMeta} />
           <RecipeGrid
-            recipesData={activeRecipeList === "recipes" ? recipes : recommendedRecipes}
+            recipesData={recommendedRecipes}
             bookmarkedRecipes={bookmarkedRecipes}
             toggleBookmark={toggleBookmark}
             onRecipeClick={setSelectedRecipe}
           />
-        </div>
-      </section>
+        </section>
+      )}
 
-      {/* Recommendation */}
-      <section id="recommendation" className="py-16 px-4">
-        <div className="max-w-7xl mx-auto">
-          <h2 className="text-4xl font-bold text-center text-gray-800 mb-12">Recommendation</h2>
+      {/* Browse: everything else, page by page (searching happens in the box at the top) */}
+      <section id="recipes" className="bg-white border-t border-stone-200 py-16">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+          <div className="text-center mb-10">
+            <h2 className="text-2xl font-bold text-stone-900">Browse recipes</h2>
+            <p className="text-stone-600 mt-1">
+              Not sure what to cook? Look around, or{" "}
+              <a href="#home" className="text-orange-700 font-medium hover:underline">search above</a>.
+            </p>
+          </div>
 
-          <SearchBar
-            currentSearchType={currentSearchType}
-            setCurrentSearchType={setCurrentSearchType}
-            ingredientQuery={ingredientQuery}
-            setIngredientQuery={setIngredientQuery}
-            nutritionQuery={nutritionQuery}
-            setNutritionQuery={setNutritionQuery}
-            setResults={(results) => {
-              setRecommendedRecipes(
-                results.map((r) => ({
-                  ...r,
-                  image_url: `http://localhost:8000/images/${r.recipe_id}.jpg`,
-                })),
-              )
-              setActiveRecipeList("recommendedRecipes")
-            }}
-          />
+          {recipesError && !recipes.length ? (
+            <p className="text-center text-red-700 bg-red-50 rounded-xl px-4 py-3 max-w-xl mx-auto" role="alert">
+              {recipesError}
+            </p>
+          ) : (
+            <>
+              <RecipeGrid
+                recipesData={recipes.slice(0, visible)}
+                loading={loadingRecipes}
+                bookmarkedRecipes={bookmarkedRecipes}
+                toggleBookmark={toggleBookmark}
+                onRecipeClick={setSelectedRecipe}
+                autoScroll={false}
+              />
+              {!loadingRecipes && (hasMore || recipes.length > visible || visible > PAGE_SIZE) && (
+                <div className="flex flex-wrap justify-center gap-3 mt-10">
+                  {(hasMore || recipes.length > visible) && (
+                    <button
+                      onClick={loadMore}
+                      disabled={loadingMore}
+                      className="px-8 py-3 rounded-full border border-stone-300 bg-white font-medium text-stone-800 hover:bg-stone-50 disabled:opacity-60"
+                    >
+                      {loadingMore ? "Loading…" : "Show more recipes"}
+                    </button>
+                  )}
+                  {visible > PAGE_SIZE && (
+                    <button
+                      onClick={showLess}
+                      className="px-8 py-3 rounded-full text-stone-600 font-medium hover:bg-stone-100"
+                    >
+                      Show less
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
         </div>
       </section>
 
@@ -434,22 +311,17 @@ const handleBookmark = async (recipe) => {
         <RecipeModal
           recipe={selectedRecipe}
           onClose={() => setSelectedRecipe(null)}
-          currentUser={currentUser}
-          setCurrentUser={setCurrentUser}
-          bookmarkedRecipes={bookmarkedRecipes}
-          onBookmarkUpdate={handleBookmarkUpdate}
+          toggleBookmark={toggleBookmark}
+          isBookmarked={bookmarkedRecipes.map(String).includes(String(selectedRecipe.recipe_id))}
         />
       )}
 
-      {/* About Section */}
-      <section id="about" className="py-16 px-4">
-        <div className="max-w-4xl mx-auto">
-          <h2 className="text-3xl font-bold mb-4 text-center">About FlavorFuse</h2>
-          <p className="text-gray-600 text-center">
-            FlavorFuse is your personal recipe recommender powered by ingredients and nutrition preferences.
-          </p>
-        </div>
-      </section>
+      <footer className="border-t border-stone-200 py-8 text-center text-sm text-stone-500">
+        <p>
+          FlavorFuse ranks recipes by your ingredients and nutrition goals together.
+          <button onClick={() => navigate("/admin")} className="ml-3 underline hover:text-stone-800">Admin</button>
+        </p>
+      </footer>
 
       <ProfileModal
         isOpen={showProfileModal}
@@ -473,14 +345,12 @@ const handleBookmark = async (recipe) => {
           setShowSignupModal(true)
         }}
         setCurrentUser={setCurrentUser}
+        onLoggedIn={(user) => setBookmarkedRecipes((user.favorites || []).map(String))}
       />
 
       <SignupModal
         isOpen={showSignupModal}
         onClose={() => setShowSignupModal(false)}
-        signupForm={signupForm}
-        setSignupForm={setSignupForm}
-        handleSignup={handleSignup}
         switchToLogin={() => {
           setShowSignupModal(false)
           setShowLoginModal(true)

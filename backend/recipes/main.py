@@ -1,76 +1,4 @@
 
-
-
-# from fastapi import FastAPI, Query
-# from pymongo import MongoClient
-# from fastapi.middleware.cors import CORSMiddleware
-# from fastapi.staticfiles import StaticFiles
-# import os
-# from auth import router as auth_router
-
-# app = FastAPI()
-
-# # Allow CORS for frontend
-# app.add_middleware(
-#     CORSMiddleware,
-#     allow_origins=["http://localhost:5173"],
-#     allow_credentials=True,
-#     allow_methods=["*"],
-#     allow_headers=["*"],
-# )
-
-
-# # Register routers
-# #app.include_router(auth_router)
-
-
-# app.include_router(auth_router, prefix="/auth", tags=["auth"])
-
-# # MongoDB setup
-# client = MongoClient("mongodb://localhost:27017/")
-# db = client["FlavorFuse"]
-# recipes_collection = db["recipes"]
-
-# # Serve images
-# app.mount("/images", StaticFiles(directory=os.path.abspath("../images/core-data-images")), name="images")
-
-# @app.get("/")
-# def read_root():
-#     return {"message": "FlavorFuse backend is running!"}
-
-# # ✅ New endpoint to get recipes
-# @app.get("/recipes")
-# def get_recipes(limit: int = 12, skip: int = 0, search: str = Query(default="")):
-#     query = {}
-#     if search:
-#         # Simple text search in recipe_name and ingredients_list
-#         query = {
-#             "$or": [
-#                 {"recipe_name": {"$regex": search, "$options": "i"}},
-#                 {"ingredients_list": {"$regex": search, "$options": "i"}}
-#             ]
-#         }
-        
-    
-
-#     recipes = list(recipes_collection.find(query).skip(skip).limit(limit))
-
-    
-#     # Convert ObjectId to string and add image URL
-#     for r in recipes:
-#         r["_id"] = str(r["_id"])
-#         r["image_url"] = f"http://localhost:8000/images/{r['recipe_id']}.jpg"
-
-#     return recipes
-
-# if __name__ == "__main__":
-#     import uvicorn
-#     uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
-
-
-
-
-# main.py
 from fastapi import FastAPI, Query, Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -83,7 +11,8 @@ app = FastAPI(title="FlavorFuse Backend")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],  # frontend URL
+    # allow the Vite dev server on any local port (5173, 5174, ...)
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -102,13 +31,28 @@ recipes_collection = db["recipes"]
 
 app.mount("/images", StaticFiles(directory=os.path.abspath("../images/core-data-images")), name="images")
 
+# Hybrid recommender (ingredients + nutrition limits, learned balance): backend/research
+from hybrid_service import make_router as make_hybrid_router
+app.include_router(make_hybrid_router(recipes_collection, "http://localhost:8000/images"),
+                   tags=["recommend"])
+
 
 @app.get("/")
 def read_root():
     return {"message": "FlavorFuse backend is running!"}
 
+def image_url_for(recipe: dict) -> str:
+    """A web link saved on the recipe (added in the admin page) wins; otherwise the local image file.
+    Older recipes store a Windows file path in image_url, which a browser cannot load."""
+    stored = str(recipe.get("image_url") or "")
+    if stored.lower().startswith(("http://", "https://")):
+        return stored
+    return f"http://localhost:8000/images/{recipe['recipe_id']}.jpg"
+
+
 @app.get("/recipes")
-def get_recipes(limit: int = 0, skip: int = 0, search: str = Query(default="")):
+def get_recipes(limit: int = 12, skip: int = 0, search: str = Query(default="")):
+    limit = max(1, min(limit, 100))  # never return the whole collection
     query = {}
     if search:
         query = {
@@ -123,11 +67,23 @@ def get_recipes(limit: int = 0, skip: int = 0, search: str = Query(default="")):
    
     for r in recipes:
         r["_id"] = str(r["_id"])
-        r["image_url"] = f"http://localhost:8000/images/{r['recipe_id']}.jpg"
+        r["image_url"] = image_url_for(r)
 
     return recipes
 
 
+@app.get("/recipes/by-ids")
+def get_recipes_by_ids(ids: str = Query(default="")):
+    """Fetch specific recipes, e.g. a user's bookmarks: /recipes/by-ids?ids=1,2,3"""
+    id_list = [int(i) for i in ids.split(",") if i.strip().isdigit()]
+    if not id_list:
+        return []
+
+    recipes = list(recipes_collection.find({"recipe_id": {"$in": id_list}}))
+    for r in recipes:
+        r["_id"] = str(r["_id"])
+        r["image_url"] = image_url_for(r)
+    return recipes
 
 
 @app.get("/recommend/text")
@@ -170,9 +126,6 @@ def recommend_by_nutrition(
     
     return {"results": results}
 
-
-from auth import router as auth_router
-app.include_router(auth_router, prefix="/auth", tags=["auth"])
 
 if __name__ == "__main__":
     import uvicorn

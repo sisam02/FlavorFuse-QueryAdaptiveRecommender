@@ -1,0 +1,4 @@
+results/
+__pycache__/
+human_study/out/
+human_study/ratings/
