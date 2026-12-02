@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import FlavorFusee from './components/FlavorFusee';
 import Profile from './components/Profile';
 import AdminDashboard from "./components/AdminDashboard"
+import RecipeModal from "./components/RecipeModal";
 
 function App() {
   const [selectedRecipe, setSelectedRecipe] = useState(null);
@@ -52,6 +53,7 @@ function App() {
         <RecipeModal
           recipe={selectedRecipe}
           onClose={() => setSelectedRecipe(null)}
+          isBookmarked={bookmarkedRecipes.map(String).includes(String(selectedRecipe.recipe_id))}
         />
       )}
     </Router>
