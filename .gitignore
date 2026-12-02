@@ -10,3 +10,8 @@ Server/.env
 Server/migrations/
 __pycache__/
 *.pyc
+
+
+learning/
+# dependencies
+node_modules/
