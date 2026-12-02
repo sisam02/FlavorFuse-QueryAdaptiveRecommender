@@ -53,77 +53,172 @@ code{font-family:ui-monospace,Consolas,monospace}
 .band .eyebrow{color:#fdba74}.band h1 span{color:#fb923c}.band p{color:#e7e5e4}
 .band .q{background:rgb(255 255 255/.12);border-color:rgb(255 255 255/.25);color:#fff;backdrop-filter:blur(6px)}
 @media(max-width:700px){.photos{grid-template-columns:repeat(2,1fr)}.photos img:nth-child(n+3){display:none}.band::after{background:rgb(28 25 23/.72)}}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem;margin:1rem 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:1rem;min-width:0}
+.stat b{display:block;font-size:2rem;line-height:1.1;color:var(--accent);font-variant-numeric:tabular-nums}.stat span{color:var(--mute);font-size:.9rem}
+.steps{padding-left:1.25rem;max-width:65ch}.steps li{margin:.6rem 0}
+a{color:var(--accent-d)}
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="w"><div class="logo"><span class="mark" aria-hidden="true">&#9832;</span>FlavorFuse</div>
-<nav><a href="#chart-h">Results</a><a href="#method">Method</a><a href="#limits">Limits</a><a href="#repro">Reproduce</a></nav></div></header>
+<nav><a href="#problem">Problem</a><a href="#method">Method</a><a href="#chart-h">Results</a><a href="#app">App</a><a href="#limits">Limits</a><a href="#repro">Reproduce</a></nav></div></header>
 <section class="band"><div class="photos" aria-hidden="true"><img src="img/pie.jpg" alt="" loading="eager"><img src="img/lemonade.jpg" alt="" loading="eager"><img src="img/feijoada.jpg" alt="" loading="eager"><img src="img/mugcake.jpg" alt="" loading="eager"><img src="img/pizzelle.jpg" alt="" loading="eager"></div><div class="w">
 <header class="hero">
 <div class="eyebrow">FlavorFuse Results Explorer &middot; final-year research</div>
 <h1>Cook with what you have.<span>See how well it works.</span></h1>
-<p>A recipe recommender that ranks by the ingredients you have and the nutrition goals you set, together. This page lets you compare the systems we tested.</p>
+<p>A recipe recommender that ranks by the ingredients you have and the nutrition goals you set, together. This page explains the research behind it, shows every result, and states where it does not help.</p>
 <div class="q">Can a recommender that adapts, for each query, how much weight it gives ingredients versus nutrition do better than one with fixed settings?</div>
 </header>
 </div></section>
 <div class="w">
 <main id="main">
+
+<h2 id="problem">The problem with the original app</h2>
+<p>The first version of FlavorFuse had two separate searches, one by text and one by nutrition. They were never combined, and both used fixed settings: the top 6 results and a similarity threshold of 0.1.</p>
+<div class="stats">
+<div class="stat"><b>0.130</b><span>NDCG@10 of the original nutrition search on nutrition-only queries</span></div>
+<div class="stat"><b>0.194</b><span>NDCG@10 of picking recipes at random on the same queries</span></div>
+</div>
+<p class="mute">Validation split, 1,000 queries. The original search compared nutrient <em>proportions</em>, not amounts, and sent blank fields as zero. Replacing it with constraint-based scoring raised nutrition-only NDCG from 0.130 to 0.697.</p>
+
+<h2 id="method">How FlavorFuse works</h2>
+<p>Ingredients and nutrition goals each become a score from 0 to 1 for how well a recipe satisfies that part of the request. One weight α trades them off:</p>
+<pre><code>score = α · S_ingredients + (1 − α) · S_nutrition</code></pre>
+<ol class="steps">
+<li><b>Read the query.</b> Free-text ingredients, plus optional limits on seven nutrients: a target (within ±20%), a maximum or a minimum.</li>
+<li><b>Score every recipe twice.</b> <code>S_ing</code> is TF-IDF matching over cleaned ingredient phrases. <code>S_nut</code> measures how well the recipe meets each limit.</li>
+<li><b>Choose α for this query.</b> Two gradient-boosted models read 18 features of the query (feasibility, ingredient-match strength, how the limits look). They predict the relevance and the limit violation each α would give. The system picks the α with the best predicted trade-off.</li>
+<li><b>Decide how many results to show.</b> A classifier cuts the list where recipes stop being relevant, instead of always showing six.</li>
+<li><b>Explain the result.</b> Each recipe shows which ingredients it uses and whether it meets each goal. When no recipe meets every goal, a banner says these are the closest matches.</li>
+</ol>
+
+<h2 id="design">How it was tested</h2>
+<p>Real users' queries were not available, so queries are simulated from recipes in a held-out split. Train data fits the models, validation data tunes settings, and the test split was run once per suite after every setting was frozen.</p>
+<div class="grid">
+<div class="card"><h3>Query model</h3><p>2 to 4 ingredients from a recipe (common staples like salt skipped), a noise ingredient in 20% of queries, and 1 to 3 nutrition limits taken from that recipe with random slack.</p></div>
+<div class="card"><h3>Relevance grades</h3><p>2 for the source recipe. 1 for recipes covering at least 2/3 of the ingredients and meeting every limit. 0 for everything else.</p></div>
+<div class="card"><h3>Three suites</h3><p><b>Mixed:</b> the real mix of query types. <b>Easy:</b> a recipe meeting every limit exists. <b>Over-constrained:</b> at least one limit is stricter than the source recipe meets.</p></div>
+<div class="card"><h3>Statistics</h3><p>95% bootstrap confidence intervals and paired Wilcoxon tests against each baseline, on the same queries.</p></div>
+</div>
+
 <h2 id="chart-h">Compare the systems</h2>
-<p class="mute">NDCG@10 on the final test split, 2,000 queries per suite, run once after every setting was frozen. Higher is better.</p>
+<p class="mute">Final test split, 2,000 queries per suite, seed 42. Pick a suite and a metric. The best value in each view is highlighted.</p>
 <div role="tablist" aria-label="Query suite" id="tabs"></div>
+<div role="tablist" aria-label="Metric" id="metrics"></div>
 <div id="chart" aria-live="polite"></div>
 <div class="note" id="note"></div>
 
-<h2 id="method">How the score is built</h2>
-<p>Ingredients and nutrition goals each become a score from 0 to 1 for how well a recipe satisfies that part of the request. One weight α trades them off:</p>
-<pre><code>score = α · S_ingredients + (1 − α) · S_nutrition</code></pre>
-<p>The adaptive system picks α per query with two small models trained on 18 query features. A classifier also decides how many results to show.</p>
-
-<h2>Headline comparisons</h2>
+<h2 id="evidence">Why adapt α for each query</h2>
+<p>A single α cannot suit every kind of query. These numbers come from the research README.</p>
 <div class="tbl"><table>
-<tr><th>Comparison (mixed suite)</th><th>Gain in NDCG@10</th><th>p-value</th></tr>
-<tr><td>Adaptive α vs best fixed α</td><td>+0.032</td><td>2e-5</td></tr>
-<tr><td>Adaptive α vs hard filtering</td><td>+0.084</td><td>1e-14</td></tr>
+<tr><th>Observation</th><th>Value</th><th>Split</th></tr>
+<tr><td>Best fixed α on easy queries</td><td>0.6</td><td>validation</td></tr>
+<tr><td>Best fixed α on over-constrained queries</td><td>0.9</td><td>validation</td></tr>
+<tr><td>Gain from the best α for every query, chosen in hindsight (oracle)</td><td>+0.022 easy, +0.047 over-constrained NDCG</td><td>validation</td></tr>
+<tr><td>Share of the oracle gain the learned α recovers</td><td>about a third</td><td>validation</td></tr>
+<tr><td>α = 0.6 tuned on easy queries, scored on mixed / over-constrained</td><td>0.528 / 0.174</td><td>test</td></tr>
+<tr><td>α = 0.7 tuned on mixed queries, scored on mixed / over-constrained</td><td>0.569 / 0.288</td><td>test</td></tr>
+<tr><td>Learned α, no tuning to the mix</td><td><b>0.601 / 0.364</b></td><td>test</td></tr>
 </table></div>
-<p>On over-constrained queries the best α is 0.9 rather than 0.6, which is the case for adapting it per query.</p>
 
-<h2>What did not work</h2>
+<h2 id="stats-h">Statistical comparisons on the test split</h2>
+<div class="tbl"><table>
+<tr><th>Suite</th><th>Learned α compared with</th><th>NDCG@10 gain</th><th>p-value</th></tr>
+<tr><td>Mixed</td><td>Fixed α tuned on the same data</td><td>+0.032</td><td>2e-5</td></tr>
+<tr><td>Mixed</td><td>Hard filter with fallback</td><td>+0.084</td><td>1e-14</td></tr>
+<tr><td>Mixed</td><td>Original app</td><td>+0.217</td><td>1e-119</td></tr>
+<tr><td>Over-constrained</td><td>Hard filter with fallback</td><td>+0.224</td><td>1e-125</td></tr>
+<tr><td>Over-constrained</td><td>Best fixed α</td><td>+0.077</td><td>7e-22</td></tr>
+</table></div>
+<p class="mute">On mixed queries the learned α cuts mean constraint violation from 0.715 (original app) to 0.027.</p>
+
+<h2 id="ablation">Which query features matter</h2>
+<p>The learned α was retrained on subsets of its 18 features. The table shows NDCG gain over the best fixed α that is at least as compliant (validation split, 95% confidence interval).</p>
+<div class="tbl"><table>
+<tr><th>Features</th><th>Gain at λ = 1</th><th>Gain at λ = 4</th></tr>
+<tr><td>All 18</td><td>+0.034 [0.021, 0.046]</td><td>+0.048 [0.035, 0.061]</td></tr>
+<tr><td>Without feasibility</td><td>+0.030 [0.018, 0.043]</td><td>+0.041 [0.028, 0.055]</td></tr>
+<tr><td>Without ingredient features</td><td>+0.023 [0.011, 0.034]</td><td>+0.024 [0.012, 0.036]</td></tr>
+<tr><td>Without nutrition features</td><td>+0.024 [0.014, 0.036]</td><td>+0.014 [0.002, 0.025]</td></tr>
+<tr><td>Only feasibility (2)</td><td>+0.012 [0.006, 0.018]</td><td>+0.018 [0.007, 0.028]</td></tr>
+<tr><td>No features (α only)</td><td>0</td><td>0</td></tr>
+</table></div>
+<p>No single group carries the gain. Feasibility alone gives little, which is why the model uses all three groups. Many intervals overlap, so this shows which parts matter, not a ranking.</p>
+
+<h2 id="listsize">Choosing how many recipes to show</h2>
+<p>On validation data (897 mixed queries with ingredients), the learned cutoff showed 0.5 to 0.8 more relevant recipes per query than the best fixed rule at the same number of irrelevant ones, at every cost setting tested (p &lt; 1e-4). At a mid cost setting it showed 4.2 recipes on average, 2.2 of them relevant. This is a validation result and has not been run on the test split.</p>
+
+<h2 id="scorecard">What the evidence supports</h2>
+<div class="tbl"><table>
+<tr><th>Claim</th><th>Status</th></tr>
+<tr><td>One unified ranking beats the two separate searches</td><td><span class="tag yes">Supported</span> validation and test</td></tr>
+<tr><td>Query-adaptive α beats fixed α</td><td><span class="tag yes">Supported</span> test split, mixed and over-constrained suites</td></tr>
+<tr><td>Adaptive list size</td><td><span class="tag yes">Supported</span> validation only, not yet on test</td></tr>
+<tr><td>Adaptive diversity re-ranking (MMR)</td><td><span class="tag no">Not supported</span> no better than a fixed weight</td></tr>
+<tr><td>Gain on easy queries over hard filtering</td><td><span class="tag no">Not supported</span> tied: 0.701 vs 0.703</td></tr>
+<tr><td>Feasibility alone as the signal for α</td><td><span class="tag no">Weak</span> little gain without the other features</td></tr>
+<tr><td>Results hold for real users</td><td><span class="tag no">Not yet tested</span> human study built, no results yet</td></tr>
+</table></div>
+
+<h2 id="app">The app</h2>
+<p>The research ranker is live in the web app behind <code>POST /recommend/hybrid</code>.</p>
 <div class="grid">
-<div class="card"><h3>Easy queries</h3><span class="tag no">No gain</span><p>When a recipe meeting every limit exists, hard filtering ties the adaptive system (0.703 vs 0.701).</p></div>
-<div class="card"><h3>Diversity re-ranking (MMR)</h3><span class="tag no">Did not help</span><p>Only the adaptive list size worked.</p></div>
-<div class="card"><h3>Feasibility as a signal</h3><span class="tag no">Weak alone</span><p>The learned model needs the richer features, and no single feature group carries the gain.</p></div>
+<div class="card"><h3>Search</h3><p>One box takes ingredients or a dish name. Nutrition goals are optional: pick a quick goal like low calorie or high protein, or set a limit per nutrient.</p></div>
+<div class="card"><h3>Explained results</h3><p>Every recipe shows the ingredients you have, each goal with the recipe's value and whether it is met, and the α the search chose.</p></div>
+<div class="card"><h3>Saved recipes and accounts</h3><p>Sign up, log in, and save recipes with the heart button. Accounts run on a separate Node and Express server.</p></div>
+<div class="card"><h3>Admin page</h3><p>Add, edit, search and delete recipes and manage users. Changes reach the recommender within about 30 seconds without a restart.</p></div>
 </div>
+<div class="tbl"><table>
+<tr><th>Part</th><th>Built with</th></tr>
+<tr><td>Web app</td><td>React, Vite, Tailwind</td></tr>
+<tr><td>Recipe API and recommender</td><td>FastAPI, scikit-learn, NumPy, SciPy</td></tr>
+<tr><td>Account server</td><td>Node, Express</td></tr>
+<tr><td>Data</td><td>MongoDB, 45,630 recipes</td></tr>
+</table></div>
+<p class="mute">Requests take about 0.1 s once the index is built, which takes about 25 s after the server starts.</p>
 
 <h2 id="limits">Limits</h2>
 <ul>
-<li>Queries are simulated from recipes, and relevance labels favour lexical matching. A human rating study is built but has no results yet.</li>
+<li>Queries are simulated from recipes, so they are more recipe-shaped than real user queries.</li>
+<li>Relevance labels use lexical ingredient matching, which favours lexical retrieval. Hit@10 and MRR on the source recipe are free of this bias.</li>
+<li>On over-constrained queries the learned α returns the dish the user asked for even when it breaks a limit. Compliance is lower than hard filtering (0.704 vs 0.936 compliant@10). The original app scores higher on NDCG there only because it ignores limits entirely (mean violation 0.716).</li>
 <li>One dataset of 45,630 recipes, with no comparison against collaborative or neural recommenders.</li>
-<li>The adaptive list size and the ablation are evaluated on validation data only.</li>
+<li>The adaptive list size and the feature ablation are evaluated on validation data only.</li>
+<li>A <a href="https://github.com/sisam02/FlavorFuse-QueryAdaptiveRecommender/tree/main/backend/research/human_study">human rating study</a> is built to check the labels against real people. It has no results yet.</li>
+<li>Ingredient cleaning is rule-based and imperfect.</li>
 </ul>
 
 <h2 id="repro">Reproduce it</h2>
 <p>Every number comes from fixed seeds and committed settings.</p>
 <pre><code>cd backend/research
 pip install -r requirements.txt
-python -m unittest discover tests
-python run_experiments.py --split test --n 2000 --suite mixed</code></pre>
+python -m unittest discover tests                              # 47 tests
+python run_experiments.py --split test --n 2000 --suite mixed  # headline table</code></pre>
+<p>The full protocol, all 22 findings and the tuning procedure are in the <a href="https://github.com/sisam02/FlavorFuse-QueryAdaptiveRecommender/blob/main/backend/research/README.md">research README</a>. The source is on <a href="https://github.com/sisam02/FlavorFuse-QueryAdaptiveRecommender">GitHub</a>.</p>
 </main>
 </div>
 <script>
+const names=['Original app','Hard filter','Hard filter + fallback','Fixed α = 0.6','Fixed α = 0.7 (tuned on mixed)','Adaptive bins','Query-adaptive α (learned)'];
+const M={ndcg:{l:'NDCG@10',dir:1},hit:{l:'Hit@10',dir:1},comp:{l:'Compliant@10',dir:1},viol:{l:'Mean violation (lower is better)',dir:-1}};
 const suites=[
-{k:'Mixed queries',v:[0.385,0.518,0.569,0.601],note:'The adaptive α beats the best fixed α and hard filtering, with significant gains.'},
-{k:'Over-constrained queries',v:[0.402,0.141,0.288,0.364],note:'The original app scores well here only because it ignores nutrition limits (mean violation 0.716, against 0.068 for the adaptive system). The labels reward returning the source dish even when it breaks a limit, so read this suite as a trade-off between relevance and compliance.',best:0},
-{k:'Easy queries',v:[0.363,0.703,0.702,0.701],note:'When a recipe meeting every limit exists, hard filtering, best fixed α and adaptive α are effectively tied.',best:1}];
-const names=['Original app','Hard filter + fallback','Best fixed α','Query-adaptive α (learned)'];
-let cur=0;
-const tabs=document.getElementById('tabs'),chart=document.getElementById('chart'),note=document.getElementById('note');
+{k:'Mixed',n:'2,000 mixed queries. The learned α leads on relevance. Hard filtering is more compliant but finds fewer relevant recipes.',
+ rows:[[0,.385,.514,.208,.715],[1,.508,.476,.977,0],[2,.518,.494,.977,.018],[3,.528,.511,.915,.009],[4,.569,.576,.870,.023],[5,.574,.586,.862,.026],[6,.601,.619,.857,.027]]},
+{k:'Over-constrained',n:'No recipe can meet every limit. The original app scores well on NDCG only because it ignores the limits (violation 0.716). Hard filtering scores low on relevance. The learned α is the best compromise, and it breaks limits more than filtering does.',
+ rows:[[0,.402,.560,.059,.716],[1,.108,0,.936,0],[2,.141,.054,.936,.059],[3,.174,.098,.830,.036],[4,.288,.266,.752,.071],[6,.364,.378,.704,.068]]},
+{k:'Easy',n:'A recipe meeting every limit exists. Hard filtering, fixed α and learned α are tied on relevance (0.701 to 0.704). Filtering is the most compliant. The hybrid does not help here.',
+ rows:[[0,.363,.473,.286,.783],[1,.703,.710,.999,0],[3,.704,.721,.964,.001],[6,.701,.719,.946,.005]]}];
+let cs=0,cm='ndcg';
+const $=id=>document.getElementById(id);
+function btn(box,items,cur,fn){box.innerHTML='';items.forEach(([key,label])=>{const b=document.createElement('button');b.role='tab';b.textContent=label;b.setAttribute('aria-selected',key===cur);b.onclick=()=>fn(key);box.appendChild(b)})}
 function draw(){
- tabs.innerHTML='';
- suites.forEach((s,i)=>{const b=document.createElement('button');b.role='tab';b.id='tab'+i;b.textContent=s.k;b.setAttribute('aria-selected',i===cur);b.onclick=()=>{cur=i;draw()};tabs.appendChild(b)});
- const s=suites[cur],max=Math.max(...s.v);
- chart.innerHTML=s.v.map((x,i)=>`<div class="row${x===max?' best':''}"><div class="sys">${names[i]}</div><div class="track"><div class="fill" style="width:${x/0.8*100}%"></div></div><div class="n">${x.toFixed(3)}</div></div>`).join('');
- note.textContent=s.note;
+ btn($('tabs'),suites.map((s,i)=>[i,s.k]),cs,k=>{cs=k;draw()});
+ btn($('metrics'),Object.entries(M).map(([k,v])=>[k,v.l.replace(' (lower is better)','')]),cm,k=>{cm=k;draw()});
+ const s=suites[cs],idx={ndcg:1,hit:2,comp:3,viol:4}[cm];
+ const vals=s.rows.map(r=>r[idx]),best=M[cm].dir>0?Math.max(...vals):Math.min(...vals),max=Math.max(...vals,.001);
+ $('chart').innerHTML=`<p class="mute" style="margin-bottom:0">${M[cm].l}</p>`+s.rows.map(r=>{const v=r[idx];return `<div class="row${v===best?' best':''}"><div class="sys">${names[r[0]]}</div><div class="track"><div class="fill" style="width:${v/max*100}%"></div></div><div class="n">${v.toFixed(3)}</div></div>`}).join('');
+ $('note').textContent=s.n;
 }
 draw();
 </script>
