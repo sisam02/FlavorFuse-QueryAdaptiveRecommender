@@ -1,11 +1,10 @@
 
-from fastapi import FastAPI, Query, Body
+from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pymongo import MongoClient
 import os
 import pickle
-import ast
 
 app = FastAPI(title="FlavorFuse Backend")
 
@@ -19,7 +18,6 @@ app.add_middleware(
 )
 
 from recipe_recommender import KNNRecommender
-import pickle
 
 with open("recipee_recommenderr.pkl", "rb") as f:
     recommender = pickle.load(f)
