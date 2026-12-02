@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlavorFuse Results Explorer</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#faf8f5;--fg:#1c1917;--mute:#57534e;--line:#e7e5e4;--card:#fff;--accent:#ea580c;--accent-d:#c2410c;--tint:#fff7ed;--bar:#d6d3d1;--good:#0f766e;--warn:#b45309;
+--shadow:0 1px 2px rgb(28 25 23/.04),0 4px 16px rgb(28 25 23/.06);--display:'Inter',system-ui,sans-serif;--body:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1917;--fg:#fafaf9;--mute:#a8a29e;--line:#3a3532;--card:#262220;--accent:#fb923c;--accent-d:#fdba74;--tint:#2a211c;--bar:#4a443f;--good:#5eead4;--warn:#fbbf24;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1c1917;--fg:#fafaf9;--mute:#a8a29e;--line:#3a3532;--card:#262220;--accent:#fb923c;--accent-d:#fdba74;--tint:#2a211c;--bar:#4a443f;--good:#5eead4;--warn:#fbbf24;color-scheme:dark}
+html{scroll-behavior:smooth;scroll-padding-top:5rem}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 var(--body);padding-block:0 4rem;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.w{max-width:60rem;margin:0 auto}
+.skip{position:absolute;left:-999px}.skip:focus{left:16px;top:8px;background:var(--card);padding:.4rem .8rem;z-index:5}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:4;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);margin:0 calc(-1*max(16px,env(safe-area-inset-left,0px)))}
+header.top .w{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.75rem max(16px,env(safe-area-inset-left,0px))}
+.logo{display:flex;align-items:center;gap:.5rem;font-weight:700;font-size:1.25rem}
+.mark{display:grid;place-items:center;width:2rem;height:2rem;border-radius:.5rem;background:var(--accent);color:#fff;font-size:1rem}
+nav{display:flex;gap:1.25rem;font-size:.9rem;flex-wrap:wrap}nav a{color:var(--mute);text-decoration:none}nav a:hover{color:var(--accent)}
+header.hero{padding-top:3.5rem}
+header.hero h1 span{display:block;color:var(--accent)}
+h1{font:700 clamp(2.25rem,6vw,3.5rem)/1.1 var(--display);letter-spacing:-.02em;margin:0 0 .75rem;text-wrap:balance}
+h2{font:700 1.5rem/1.2 var(--display);letter-spacing:-.01em;margin:3rem 0 .75rem}
+.eyebrow{font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:600}
+p{max-width:65ch;margin:.5rem 0}.mute{color:var(--mute)}
+.q{background:var(--tint);border:1px solid var(--line);border-radius:12px;padding:1rem 1.25rem;margin:1.5rem 0;font-weight:500;max-width:65ch}
+[role=tablist]{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:.5rem 1rem;border-radius:999px}
+button[aria-selected=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:grid;grid-template-columns:minmax(8rem,12rem) 1fr 3.5rem;gap:.75rem;align-items:center;padding:.5rem 0;border-bottom:1px solid var(--line)}
+.track{height:1.25rem;background:var(--line);border-radius:3px;overflow:hidden}
+.fill{height:100%;background:var(--bar);transition:width .4s}
+.row.best .fill{background:var(--accent)}.track,.fill{border-radius:999px}.row.best .n{font-weight:600}
+.n{font-variant-numeric:tabular-nums;text-align:right}
+.sys{min-width:0}
+.note{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:1rem 1.25rem;margin-top:1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:1rem;min-width:0}
+.card h3{margin:0 0 .25rem;font-size:1rem}
+.tag{font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em}.no{color:var(--warn)}.yes{color:var(--good)}
+.tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:.5rem;border-bottom:1px solid var(--line);vertical-align:top}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:1rem;overflow-x:auto;font-size:.85rem}
+code{font-family:ui-monospace,Consolas,monospace}
+.band{position:relative;margin:0 calc(-1*max(16px,env(safe-area-inset-left,0px)));color:#fff;background:#1c1917;overflow:hidden}
+.photos{position:absolute;inset:0;display:grid;grid-template-columns:repeat(5,1fr)}
+.photos img{width:100%;height:100%;object-fit:cover;display:block;min-width:0}
+.band::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgb(28 25 23/.88),rgb(28 25 23/.55) 60%,rgb(28 25 23/.35))}
+.band .w{position:relative;z-index:1;padding-inline:max(16px,env(safe-area-inset-left,0px));padding-bottom:3rem}
+.band .eyebrow{color:#fdba74}.band h1 span{color:#fb923c}.band p{color:#e7e5e4}
+.band .q{background:rgb(255 255 255/.12);border-color:rgb(255 255 255/.25);color:#fff;backdrop-filter:blur(6px)}
+@media(max-width:700px){.photos{grid-template-columns:repeat(2,1fr)}.photos img:nth-child(n+3){display:none}.band::after{background:rgb(28 25 23/.72)}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="w"><div class="logo"><span class="mark" aria-hidden="true">&#9832;</span>FlavorFuse</div>
+<nav><a href="#chart-h">Results</a><a href="#method">Method</a><a href="#limits">Limits</a><a href="#repro">Reproduce</a></nav></div></header>
+<section class="band"><div class="photos" aria-hidden="true"><img src="img/pie.jpg" alt="" loading="eager"><img src="img/lemonade.jpg" alt="" loading="eager"><img src="img/feijoada.jpg" alt="" loading="eager"><img src="img/mugcake.jpg" alt="" loading="eager"><img src="img/pizzelle.jpg" alt="" loading="eager"></div><div class="w">
+<header class="hero">
+<div class="eyebrow">FlavorFuse Results Explorer &middot; final-year research</div>
+<h1>Cook with what you have.<span>See how well it works.</span></h1>
+<p>A recipe recommender that ranks by the ingredients you have and the nutrition goals you set, together. This page lets you compare the systems we tested.</p>
+<div class="q">Can a recommender that adapts, for each query, how much weight it gives ingredients versus nutrition do better than one with fixed settings?</div>
+</header>
+</div></section>
+<div class="w">
+<main id="main">
+<h2 id="chart-h">Compare the systems</h2>
+<p class="mute">NDCG@10 on the final test split, 2,000 queries per suite, run once after every setting was frozen. Higher is better.</p>
+<div role="tablist" aria-label="Query suite" id="tabs"></div>
+<div id="chart" aria-live="polite"></div>
+<div class="note" id="note"></div>
+
+<h2 id="method">How the score is built</h2>
+<p>Ingredients and nutrition goals each become a score from 0 to 1 for how well a recipe satisfies that part of the request. One weight α trades them off:</p>
+<pre><code>score = α · S_ingredients + (1 − α) · S_nutrition</code></pre>
+<p>The adaptive system picks α per query with two small models trained on 18 query features. A classifier also decides how many results to show.</p>
+
+<h2>Headline comparisons</h2>
+<div class="tbl"><table>
+<tr><th>Comparison (mixed suite)</th><th>Gain in NDCG@10</th><th>p-value</th></tr>
+<tr><td>Adaptive α vs best fixed α</td><td>+0.032</td><td>2e-5</td></tr>
+<tr><td>Adaptive α vs hard filtering</td><td>+0.084</td><td>1e-14</td></tr>
+</table></div>
+<p>On over-constrained queries the best α is 0.9 rather than 0.6, which is the case for adapting it per query.</p>
+
+<h2>What did not work</h2>
+<div class="grid">
+<div class="card"><h3>Easy queries</h3><span class="tag no">No gain</span><p>When a recipe meeting every limit exists, hard filtering ties the adaptive system (0.703 vs 0.701).</p></div>
+<div class="card"><h3>Diversity re-ranking (MMR)</h3><span class="tag no">Did not help</span><p>Only the adaptive list size worked.</p></div>
+<div class="card"><h3>Feasibility as a signal</h3><span class="tag no">Weak alone</span><p>The learned model needs the richer features, and no single feature group carries the gain.</p></div>
+</div>
+
+<h2 id="limits">Limits</h2>
+<ul>
+<li>Queries are simulated from recipes, and relevance labels favour lexical matching. A human rating study is built but has no results yet.</li>
+<li>One dataset of 45,630 recipes, with no comparison against collaborative or neural recommenders.</li>
+<li>The adaptive list size and the ablation are evaluated on validation data only.</li>
+</ul>
+
+<h2 id="repro">Reproduce it</h2>
+<p>Every number comes from fixed seeds and committed settings.</p>
+<pre><code>cd backend/research
+pip install -r requirements.txt
+python -m unittest discover tests
+python run_experiments.py --split test --n 2000 --suite mixed</code></pre>
+</main>
+</div>
+<script>
+const suites=[
+{k:'Mixed queries',v:[0.385,0.518,0.569,0.601],note:'The adaptive α beats the best fixed α and hard filtering, with significant gains.'},
+{k:'Over-constrained queries',v:[0.402,0.141,0.288,0.364],note:'The original app scores well here only because it ignores nutrition limits (mean violation 0.716, against 0.068 for the adaptive system). The labels reward returning the source dish even when it breaks a limit, so read this suite as a trade-off between relevance and compliance.',best:0},
+{k:'Easy queries',v:[0.363,0.703,0.702,0.701],note:'When a recipe meeting every limit exists, hard filtering, best fixed α and adaptive α are effectively tied.',best:1}];
+const names=['Original app','Hard filter + fallback','Best fixed α','Query-adaptive α (learned)'];
+let cur=0;
+const tabs=document.getElementById('tabs'),chart=document.getElementById('chart'),note=document.getElementById('note');
+function draw(){
+ tabs.innerHTML='';
+ suites.forEach((s,i)=>{const b=document.createElement('button');b.role='tab';b.id='tab'+i;b.textContent=s.k;b.setAttribute('aria-selected',i===cur);b.onclick=()=>{cur=i;draw()};tabs.appendChild(b)});
+ const s=suites[cur],max=Math.max(...s.v);
+ chart.innerHTML=s.v.map((x,i)=>`<div class="row${x===max?' best':''}"><div class="sys">${names[i]}</div><div class="track"><div class="fill" style="width:${x/0.8*100}%"></div></div><div class="n">${x.toFixed(3)}</div></div>`).join('');
+ note.textContent=s.note;
+}
+draw();
+</script>
+</body>
+</html>
