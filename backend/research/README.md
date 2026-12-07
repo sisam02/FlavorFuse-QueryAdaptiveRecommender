@@ -232,7 +232,7 @@ Findings:
    correction over 14 comparisons is λ = 8, the strict-compliance end (violation ≈ 0.003):
    there, adaptive gains +0.035 NDCG. Strict compliance matters for medical diets, so this
    is worth reporting, but it is a narrow result.
-10. **The learned pattern is consistent and interpretable.** At every λ, the α tuned for the
+10. **The learned pattern is consistent and interpretable.** At every λ from 0.5 up, the α tuned for the
     most feasible band (p > .75) is 0.2. For feasible bands it stays around 0.4–0.9. Linear
     fits at high λ have a1 < a0: the more the user's ingredients and constraints agree, the
     more weight nutrition can safely get. That matches the mechanism, even though the
@@ -295,9 +295,10 @@ Findings:
     (p = 0.004) and +0.046 Hit@10 (p = 0.006), and filter + fallback by +0.070 NDCG
     (p = 3e-7) and +0.102 Hit@10 (p = 1e-8). Mean violation is 0.004–0.007 higher, which is
     why the Pareto table above is the fairer summary. **This supports contribution 2.**
-14. **It recovers about a third of the oracle headroom.** The best fixed α reaches about
-    0.62 and the per-query oracle 0.696. The learned model's gain at matched compliance is
-    +0.03 to +0.05, so richer query features capture what feasibility alone could not.
+14. **Much of the oracle headroom remains.** With no compliance limit (λ = 0) the learned α
+    reaches 0.630, against about 0.62 for the best fixed α and 0.696 for the per-query oracle.
+    Its larger gains (+0.03 to +0.05) are at matched compliance, where the oracle was not
+    measured. Richer query features capture some of what feasibility alone could not.
 
 ### Feature-group ablation (`ablate.py`)
 
@@ -441,18 +442,19 @@ Findings (paired Wilcoxon tests, 2,000 queries each):
     system on this suite (+0.337 NDCG) comes from the cleaned ingredient representation and
     constraint-based nutrition scoring, which filter-then-rank shares.
 21. **On over-constrained queries the learned α is far ahead of every constraint-aware
-    baseline, with a real compliance cost.** It beats filter + fallback by +0.224 NDCG
-    (p = 1e-125) and +0.324 Hit@10, and the best fixed α by +0.077 NDCG (p = 7e-22). It
+    baseline tested, with a real compliance cost.** Higher fixed α values were not run on test. It beats filter + fallback by +0.224 NDCG
+    (p = 1e-125) and +0.324 Hit@10, and the better of the two fixed α (0.7) by +0.077 NDCG (p = 7e-22). It
     violates constraints more than filtering does (0.068 against 0.059 mean violation, and
     0.704 against 0.936 compliant@10): it deliberately returns the dish the user asked for,
     even when it breaks a limit, when that is the better answer. The deployed system scores
     higher on NDCG and Hit here (0.402 / 0.560) only by ignoring the constraints completely
     (mean violation 0.716); this is the labelling caveat of finding 8, and the human study is
     the way to settle which behaviour users prefer.
-22. **A fixed α must be tuned for the query mix; the learned α does not need to know it.** The
+22. **A fixed α is sensitive to the query mix it was tuned on.** The
     α = 0.6 tuned on standard queries scores 0.528 on the mixed suite and 0.174 on the
     over-constrained one, against 0.569 and 0.288 for the α tuned on mixed queries. The learned
-    α picks the balance per query and beats both on both suites (0.601 and 0.364).
+    α, trained on mixed train queries, picks the balance per query and beats both on both
+    suites (0.601 and 0.364).
 
 Not yet evaluated on the test split: contribution 3 (adaptive list size and MMR,
 `tune_neighbourhood.py`, validation only) and the feature ablation. Both are reported on
