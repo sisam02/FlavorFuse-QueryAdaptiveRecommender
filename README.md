@@ -36,12 +36,12 @@ Final test split, 2,000 queries per suite, run once after every setting was froz
 |---|---|---|---|
 | Original app | 0.385 | 0.402\* | 0.363 |
 | Hard filter + fallback | 0.518 | 0.141 | 0.703 |
-| Best fixed α | 0.569 | 0.288 | 0.702 |
+| Fixed α = 0.7 (tuned on mixed queries) | 0.569 | 0.288 | 0.702 |
 | **Query-adaptive α (learned)** | **0.601** | **0.364** | 0.701 |
 
 \* The original app scores well here only because it ignores the nutrition limits entirely (mean violation 0.716, against 0.068 for the adaptive system). The relevance labels reward returning the dish a query came from even when it breaks a limit, so these queries are best read as a trade-off between relevance and compliance, not a single score.
 
-On the mixed suite the adaptive α beats the best fixed α by +0.032 NDCG (p = 2e-5) and beats hard filtering by +0.084 (p = 1e-14). On over-constrained queries the best α is 0.9 rather than 0.6, which is the case for adapting it per query.
+On the mixed suite the adaptive α beats the fixed α tuned on the same data by +0.032 NDCG (p = 2e-5) and beats hard filtering by +0.084 (p = 1e-14). On over-constrained queries the best α is 0.9 rather than 0.6, which is the case for adapting it per query.
 
 ### What did not work, and where it does not help
 Reported in full in the research README, because they bound the claim:

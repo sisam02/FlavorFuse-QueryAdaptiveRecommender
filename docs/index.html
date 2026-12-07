@@ -90,7 +90,7 @@ a{color:var(--accent-d)}
 <li><b>Read the query.</b> Free-text ingredients, plus optional limits on seven nutrients: a target (within ±20%), a maximum or a minimum.</li>
 <li><b>Score every recipe twice.</b> <code>S_ing</code> is TF-IDF matching over cleaned ingredient phrases. <code>S_nut</code> measures how well the recipe meets each limit.</li>
 <li><b>Choose α for this query.</b> Two gradient-boosted models read 18 features of the query (feasibility, ingredient-match strength, how the limits look). They predict the relevance and the limit violation each α would give. The system picks the α with the best predicted trade-off.</li>
-<li><b>Decide how many results to show.</b> A classifier cuts the list where recipes stop being relevant, instead of always showing six.</li>
+<li><b>Decide how many results to show.</b> In the offline study, a classifier cuts the list where recipes stop being relevant. The web app does not use this step yet.</li>
 <li><b>Explain the result.</b> Each recipe shows which ingredients it uses and whether it meets each goal. When no recipe meets every goal, a banner says these are the closest matches.</li>
 </ol>
 
@@ -117,10 +117,10 @@ a{color:var(--accent-d)}
 <tr><td>Best fixed α on easy queries</td><td>0.6</td><td>validation</td></tr>
 <tr><td>Best fixed α on over-constrained queries</td><td>0.9</td><td>validation</td></tr>
 <tr><td>Gain from the best α for every query, chosen in hindsight (oracle)</td><td>+0.022 easy, +0.047 over-constrained NDCG</td><td>validation</td></tr>
-<tr><td>Share of the oracle gain the learned α recovers</td><td>about a third</td><td>validation</td></tr>
+<tr><td>Mixed queries, no compliance limit: best fixed / learned / oracle NDCG</td><td>0.623 / 0.630 / 0.696</td><td>validation</td></tr>
 <tr><td>α = 0.6 tuned on easy queries, scored on mixed / over-constrained</td><td>0.528 / 0.174</td><td>test</td></tr>
 <tr><td>α = 0.7 tuned on mixed queries, scored on mixed / over-constrained</td><td>0.569 / 0.288</td><td>test</td></tr>
-<tr><td>Learned α, no tuning to the mix</td><td><b>0.601 / 0.364</b></td><td>test</td></tr>
+<tr><td>Learned α (trained on mixed queries)</td><td><b>0.601 / 0.364</b></td><td>test</td></tr>
 </table></div>
 
 <h2 id="stats-h">Statistical comparisons on the test split</h2>
@@ -130,7 +130,7 @@ a{color:var(--accent-d)}
 <tr><td>Mixed</td><td>Hard filter with fallback</td><td>+0.084</td><td>1e-14</td></tr>
 <tr><td>Mixed</td><td>Original app</td><td>+0.217</td><td>1e-119</td></tr>
 <tr><td>Over-constrained</td><td>Hard filter with fallback</td><td>+0.224</td><td>1e-125</td></tr>
-<tr><td>Over-constrained</td><td>Best fixed α</td><td>+0.077</td><td>7e-22</td></tr>
+<tr><td>Over-constrained</td><td>Fixed α = 0.7</td><td>+0.077</td><td>7e-22</td></tr>
 </table></div>
 <p class="mute">On mixed queries the learned α cuts mean constraint violation from 0.715 (original app) to 0.027.</p>
 
@@ -154,7 +154,7 @@ a{color:var(--accent-d)}
 <div class="tbl"><table>
 <tr><th>Claim</th><th>Status</th></tr>
 <tr><td>One unified ranking beats the two separate searches</td><td><span class="tag yes">Supported</span> validation and test</td></tr>
-<tr><td>Query-adaptive α beats fixed α</td><td><span class="tag yes">Supported</span> test split, mixed and over-constrained suites</td></tr>
+<tr><td>Query-adaptive α beats fixed α</td><td><span class="tag yes">Supported</span> test split, mixed queries. On over-constrained queries, compared only with fixed α = 0.6 and 0.7</td></tr>
 <tr><td>Adaptive list size</td><td><span class="tag yes">Supported</span> validation only, not yet on test</td></tr>
 <tr><td>Adaptive diversity re-ranking (MMR)</td><td><span class="tag no">Not supported</span> no better than a fixed weight</td></tr>
 <tr><td>Gain on easy queries over hard filtering</td><td><span class="tag no">Not supported</span> tied: 0.701 vs 0.703</td></tr>
@@ -205,7 +205,7 @@ const M={ndcg:{l:'NDCG@10',dir:1},hit:{l:'Hit@10',dir:1},comp:{l:'Compliant@10',
 const suites=[
 {k:'Mixed',n:'2,000 mixed queries. The learned α leads on relevance. Hard filtering is more compliant but finds fewer relevant recipes.',
  rows:[[0,.385,.514,.208,.715],[1,.508,.476,.977,0],[2,.518,.494,.977,.018],[3,.528,.511,.915,.009],[4,.569,.576,.870,.023],[5,.574,.586,.862,.026],[6,.601,.619,.857,.027]]},
-{k:'Over-constrained',n:'No recipe can meet every limit. The original app scores well on NDCG only because it ignores the limits (violation 0.716). Hard filtering scores low on relevance. The learned α is the best compromise, and it breaks limits more than filtering does.',
+{k:'Over-constrained',n:'Each query has a limit stricter than its source recipe meets. The original app scores well on NDCG only because it ignores the limits (violation 0.716). Hard filtering scores low on relevance. Among the constraint-aware systems tested, the learned α has the highest relevance, but it meets every limit less often than filtering does. Higher fixed α values were not run on the test split.',
  rows:[[0,.402,.560,.059,.716],[1,.108,0,.936,0],[2,.141,.054,.936,.059],[3,.174,.098,.830,.036],[4,.288,.266,.752,.071],[6,.364,.378,.704,.068]]},
 {k:'Easy',n:'A recipe meeting every limit exists. Hard filtering, fixed α and learned α are tied on relevance (0.701 to 0.704). Filtering is the most compliant. The hybrid does not help here.',
  rows:[[0,.363,.473,.286,.783],[1,.703,.710,.999,0],[3,.704,.721,.964,.001],[6,.701,.719,.946,.005]]}];
